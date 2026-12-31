@@ -239,9 +239,14 @@ class Case(TenantOwned, Base):
     priority = string(30)
     reviewer_id = uid(nullable=True)
     disposition = string(50, nullable=True)
+    disposition_reason = mapped_column(Text, nullable=True)
+    created_at = timestamp(default_now=True)
     __table_args__ = tenant_constraints(
         tenant_fk("transaction_id", "transactions"), tenant_fk("reviewer_id", "memberships", "user_id"),
         uq("organisation_id", "id", "transaction_id"),
+        uq("organisation_id", "transaction_id"),
+        CheckConstraint("status IN ('open','investigating','pending_review','closed')",name="lifecycle_status"),
+        CheckConstraint("(status = 'closed' AND disposition IS NOT NULL AND disposition IN ('confirmed_fraud','legitimate','inconclusive') AND disposition_reason IS NOT NULL AND length(trim(disposition_reason)) > 0) OR (status <> 'closed' AND disposition IS NULL AND disposition_reason IS NULL)",name="final_disposition"),
     )
 
 
@@ -259,11 +264,16 @@ class CaseNote(TenantOwned, Base):
 class CaseStatusEvent(TenantOwned, Base):
     __tablename__ = "case_status_events"
     case_id = uid()
-    actor_id = uid()
+    actor_id = uid(nullable=True)
     status = string(30)
     created_at = timestamp(default_now=True)
+    action = mapped_column(String(30),server_default=text("'status'"),nullable=False)
+    reason = mapped_column(Text,nullable=True)
+    disposition = string(50,nullable=True)
+    reviewer_id = uid(nullable=True)
     __table_args__ = tenant_constraints(
         tenant_fk("case_id", "cases"), tenant_fk("actor_id", "memberships", "user_id"),
+        tenant_fk("reviewer_id", "memberships", "user_id"),
     )
 
 
@@ -273,8 +283,10 @@ class Alert(TenantOwned, Base):
     case_id = uid(nullable=True)
     severity = string(30)
     acknowledged_at = timestamp(nullable=True)
+    acknowledged_by = uid(nullable=True)
+    created_at = timestamp(default_now=True)
     __table_args__ = tenant_constraints(
-        tenant_fk("transaction_id", "transactions"),
+        tenant_fk("transaction_id", "transactions"), tenant_fk("acknowledged_by", "memberships", "user_id"),
         ForeignKeyConstraint(["organisation_id", "case_id", "transaction_id"],
                              ["cases.organisation_id", "cases.id", "cases.transaction_id"]),
     )

@@ -2,7 +2,7 @@ from fastapi import FastAPI, Response, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
-from app.routers import auth, workspaces, transactions
+from app.routers import auth, workspaces, transactions, investigations
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import get_settings
 from app.database.session import check_database
@@ -24,6 +24,7 @@ def health(response: Response):
 app.include_router(auth.router,prefix="/api/v1")
 app.include_router(workspaces.router,prefix="/api/v1")
 app.include_router(transactions.router,prefix="/api/v1")
+app.include_router(investigations.router,prefix="/api/v1")
 
 @app.exception_handler(RequestValidationError)
 async def safe_validation(request: Request, exc: RequestValidationError):

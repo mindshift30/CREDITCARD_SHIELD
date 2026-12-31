@@ -5,7 +5,7 @@ from sqlalchemy import select
 from fastapi import HTTPException
 from app.models import schema as m
 from app.core.security import now
-from app.services import scoring
+from app.services import scoring, investigations
 from machine_learning.features.shared import extract_features,policy,CATEGORIES,DEVICES,EXTERNAL_FIELDS
 
 def lock_org(db,org_id):
@@ -83,11 +83,11 @@ def ingest_event(db,org_id,event,actor=None,api_key_id=None):
     except scoring.ScoringUnavailable as e:
         row.scoring_reason=str(e)
     if row.risk_bucket in ("high","critical","unavailable"):
-        case=m.Case(organisation_id=org_id,transaction_id=row.id,status="open",
-            priority="urgent" if row.risk_bucket=="critical" else "normal")
-        db.add(case);db.flush()
-        db.add(m.Alert(organisation_id=org_id,transaction_id=row.id,case_id=case.id,
-            severity="critical" if row.risk_bucket=="critical" else "high" if row.risk_bucket=="high" else "review"))
+        case,_=investigations.create_case(db,row,actor,automatic=True)
+        alert=m.Alert(organisation_id=org_id,transaction_id=row.id,case_id=case.id,created_at=now(),
+            severity="critical" if row.risk_bucket=="critical" else "high" if row.risk_bucket=="high" else "review")
+        db.add(alert);db.flush()
+        investigations.audit(db,org_id,actor,"alert.created",alert.id)
     usage.event_count+=1
     db.add(m.AuditLog(organisation_id=org_id,actor=actor,action="transaction.simulated_ingested",target=str(row.id)))
     db.flush()

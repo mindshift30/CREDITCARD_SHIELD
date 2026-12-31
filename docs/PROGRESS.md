@@ -20,4 +20,10 @@
 - MODEL_API_URL: exact nine-field schema and 14 categories verified; fictional live score 2/100, 3.478s including contract check. Intermittent timeout observed; bounded timeout, strict response checks, review on failure, no automatic approval; external metrics unknown.
 - Backend 24 tests passed (2 deprecation warnings); frontend 12 tests passed (Router future warnings), production build passed. Tests include tenant/customer scope, ingestion/idempotency, CSV, review and local model activation/scoring.
 - Raw CSV, generated dataset and model artifacts excluded from Git; no raw rows committed. README includes reproducible training and startup.
-- Phase 4 not started. Later workflows include case management UI, rule engine, API key issuance and production-hardening; current case references are IDs.
+
+## Phase 4 - Fraud investigations COMPLETE
+- Alembic 0004 applied; no drift. Fraud detection, alert acknowledgement, case queue/detail, reviewer assignment, notes, timeline, disposition/reopening and transaction links implemented. One case per tenant/transaction; row lock + database UNIQUE.
+- Human closure requires disposition and reason, admin-only reopening; actor/time/reason retained on timeline and tenant audit. Phase 4 API timestamps normalized to UTC. PostgreSQL health 200; anonymous investigation endpoints 401.
+- Latency sample: 100 fictional cases, 15 sequential TestClient requests/endpoint, mocked external scoring, isolated PostgreSQL, during regression; median/p95 ms: fraud 98.33/971.69, queue 42.74/60.01, alerts 34.11/114.47, detail 42.74/74.40 (not production SLA).
+- Final regression: backend 29 passed (2 dependency warnings), frontend 16 passed (4 suites), production build passed. Five new PostgreSQL API tests and four RTL tests cover isolation, invalid transitions, audit/closure, duplicate and acknowledgement idempotency; no signed-in manual browser test. Existing live data untouched.
+- Run PostgreSQL per README, backend alembic upgrade head then uvicorn; frontend npm start. Custom rules, geographic insights, reports and later phases not started.

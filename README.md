@@ -40,7 +40,7 @@ Open http://localhost:3000. API health: http://127.0.0.1:8000/api/v1/health (200
 
 ## Verify
 
-From backend: ` .\.venv\Scripts\python.exe -m pytest -q ` and ` .\.venv\Scripts\python.exe -m alembic current `. Current migration is 0003 (Phase 3).
+From backend: ` .\.venv\Scripts\python.exe -m pytest -q ` and ` .\.venv\Scripts\python.exe -m alembic current `. Current migration is 0004 (Phase 4).
 From frontend: `npm test -- --watchAll=false` and `npm run build`.
 
 Phases 0-3 implement foundation, tenancy, transaction ingestion and baseline fraud scoring. See docs/PRD.md and docs/PROGRESS.md.
@@ -99,4 +99,17 @@ cd ..
 
 The anonymised experiment requires the local ignored file machine_learning/data/raw/creditcard.csv; it is not used for online scoring. Raw/generated rows and joblib artifacts are excluded from Git. Aggregate measured reports are in machine_learning/evaluation. Synthetic training creates the dataset if required and saves local versioned artifacts. Start FastAPI and CRA using the Phase 2 commands. Sign in as an organisation admin and use Models to sync the local candidates if needed, approve an evaluated candidate and activate it. The simulator's external option uses the configured API only with validated compatible fictional fields; otherwise choose the local option. Failed scoring enters review rather than approval. The external score is already on a 0-100 scale. No real card data, PAN or CVV should be supplied.
 
-Use Simulator for single/batch fictional events, CSV Import to download the template and preview up to 100 rows before importing, and Transactions for scoped filters, details and export. Use Models for actual measured local metrics. Case references are visible; later case-management UI and API-key issuance are out of scope for Phase 3. All demo thresholds and uncalibrated model scores are not production fraud/credit decisions.
+Use Simulator for single/batch fictional events, CSV Import to download the template and preview up to 100 rows before importing, and Transactions for scoped filters, details and export. Use Models for actual measured local metrics. Case references now link to Phase 4 investigations; API-key issuance remains deferred. All demo thresholds and uncalibrated model scores are not production fraud/credit decisions.
+
+
+## Phase 4: fraud investigations
+
+With PostgreSQL running, stop and restart any old backend process after applying the migration:
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Start the frontend from its directory with npm start. Sign in as a fictional organisation admin or fraud analyst. Fraud detection shows stored predictions, review policy and human labels, and opens a duplicate-safe case. Case queue filters by state, severity, assignment and UTC creation dates. Case detail links transaction evidence, score, rule hits and timeline; assign an active tenant analyst, add fictional notes, move from Open to Investigating, optionally request Pending review, then close with a human disposition and reason. Pending review can return to Investigating; only an organisation admin can reopen Closed with a reason. Alerts supports unread/severity filters, acknowledgement and links to transaction/case. No real data, payments or automated fraud labels. Custom rules, geographic insights and reports are deferred.
