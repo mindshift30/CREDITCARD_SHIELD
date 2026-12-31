@@ -134,7 +134,21 @@ def query(scope):
     elif scope.membership.role not in ("organisation_admin","fraud_analyst"):raise HTTPException(403,"Role not permitted")
     return q
 
-def filters(q,search,risk,decision,start,end,min_amount,max_amount):
+def filters(q,search,risk,decision,start,end,min_amount,max_amount,scope,merchant_id=None,device_id=None,flagged=False,case_state=None,disposition=None,currency=None,unusual=False):
+    if merchant_id:q=q.where(m.Transaction.merchant_id==merchant_id)
+    if device_id:q=q.where(m.Transaction.device_id==device_id)
+    if currency:q=q.where(m.Transaction.currency==currency)
+    if unusual:
+        f=m.Transaction.features_json["features"]
+        q=q.where(or_(m.Transaction.location=="fictional-new",f["recent_count"].as_integer()>=5,f["amount_deviation"].as_float()>=2))
+    if flagged:q=q.where(m.Transaction.suggested_action.in_(("simulated_hold_review","simulated_block_urgent_review")))
+    if case_state or disposition:
+        if scope.membership.role not in ("organisation_admin","fraud_analyst"):raise HTTPException(403,"Role not permitted")
+        q=q.outerjoin(m.Case,and_(m.Case.organisation_id==tenant_id(scope),m.Case.transaction_id==m.Transaction.id))
+        if case_state=="active":q=q.where(m.Case.status!="closed")
+        elif case_state:q=q.where(m.Case.status==case_state)
+        if disposition=="unreviewed":q=q.where(m.Case.disposition.is_(None))
+        elif disposition:q=q.where(m.Case.status=="closed",m.Case.disposition==disposition)
     if search:q=q.where(or_(m.Transaction.event_key.ilike("%"+search+"%"),m.Transaction.id.cast(String).ilike("%"+search+"%"),m.Card.token.ilike("%"+search+"%"),m.Merchant.fictional_ref.ilike("%"+search+"%")))
     if risk:q=q.where(m.Transaction.risk_bucket==risk)
     if decision:q=q.where(m.Transaction.suggested_action==decision)
@@ -151,15 +165,17 @@ def row_view(row,card,merchant):
 @router.get("/transactions")
 def list_transactions(search:str=Query("",max_length=100),risk:str|None=None,decision:str|None=None,
     start:datetime|None=None,end:datetime|None=None,min_amount:Decimal|None=None,max_amount:Decimal|None=None,
-    offset:int=Query(0,ge=0),limit:int=Query(25,ge=1,le=100),scope:Tenant=Depends(tenant_scope),db:Session=Depends(get_db)):
-    q=filters(query(scope),search,risk,decision,start,end,min_amount,max_amount)
+    offset:int=Query(0,ge=0),limit:int=Query(25,ge=1,le=100),merchant_id:UUID|None=None,device_id:UUID|None=None,
+    flagged:bool=False,case_state:str|None=None,disposition:str|None=None,currency:str|None=None,unusual:bool=False,scope:Tenant=Depends(tenant_scope),db:Session=Depends(get_db)):
+    q=filters(query(scope),search,risk,decision,start,end,min_amount,max_amount,scope,merchant_id,device_id,flagged,case_state,disposition,currency,unusual)
     return [row_view(*r) for r in db.execute(q.order_by(m.Transaction.event_time.desc(),m.Transaction.id).offset(offset).limit(limit)).all()]
 
 @router.get("/transactions/export")
 def export_transactions(search:str=Query("",max_length=100),risk:str|None=None,decision:str|None=None,
     start:datetime|None=None,end:datetime|None=None,min_amount:Decimal|None=None,max_amount:Decimal|None=None,
+    merchant_id:UUID|None=None,device_id:UUID|None=None,flagged:bool=False,case_state:str|None=None,disposition:str|None=None,currency:str|None=None,unusual:bool=False,
     scope:Tenant=Depends(tenant_scope),db:Session=Depends(get_db)):
-    q=filters(query(scope),search,risk,decision,start,end,min_amount,max_amount)
+    q=filters(query(scope),search,risk,decision,start,end,min_amount,max_amount,scope,merchant_id,device_id,flagged,case_state,disposition,currency,unusual)
     buf=io.StringIO();writer=csv.writer(buf)
     writer.writerow(["id","event_key","timestamp","amount","currency","last_four","merchant","risk","decision","simulated"])
     for row,card,merchant in db.execute(q.order_by(m.Transaction.event_time.desc()).limit(1000)):

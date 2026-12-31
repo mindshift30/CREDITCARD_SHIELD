@@ -40,7 +40,7 @@ Open http://localhost:3000. API health: http://127.0.0.1:8000/api/v1/health (200
 
 ## Verify
 
-From backend: ` .\.venv\Scripts\python.exe -m pytest -q ` and ` .\.venv\Scripts\python.exe -m alembic current `. Current migration is 0004 (Phase 4).
+From backend: ` .\.venv\Scripts\python.exe -m pytest -q ` and ` .\.venv\Scripts\python.exe -m alembic current `. Current migration is 0005 (Phase 5).
 From frontend: `npm test -- --watchAll=false` and `npm run build`.
 
 Phases 0-3 implement foundation, tenancy, transaction ingestion and baseline fraud scoring. See docs/PRD.md and docs/PROGRESS.md.
@@ -113,3 +113,16 @@ cd backend
 ```
 
 Start the frontend from its directory with npm start. Sign in as a fictional organisation admin or fraud analyst. Fraud detection shows stored predictions, review policy and human labels, and opens a duplicate-safe case. Case queue filters by state, severity, assignment and UTC creation dates. Case detail links transaction evidence, score, rule hits and timeline; assign an active tenant analyst, add fictional notes, move from Open to Investigating, optionally request Pending review, then close with a human disposition and reason. Pending review can return to Investigating; only an organisation admin can reopen Closed with a reason. Alerts supports unread/severity filters, acknowledgement and links to transaction/case. No real data, payments or automated fraud labels. Custom rules, geographic insights and reports are deferred.
+
+
+## Phase 5: dashboard and live monitor
+
+From backend with PostgreSQL running, update dependencies and schema, then restart FastAPI:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Run frontend npm start as before. Sign in as an organisation administrator or analyst. Dashboard filters by transaction date, risk and merchant; chart and metric links drill into matching transactions. Risk intelligence compares prediction buckets and stored scores with human dispositions. Merchant and device insights display volumes, flagged/unavailable counts and documented unusual signals. Values stay separate by currency. Live monitor authorizes a scoped WebSocket (Origin must match configured CORS origins), shows recent saved events, pauses and resumes from its cursor. Reconnect replays missed events and deduplicates UUIDs; full reload starts a fresh recent view. No customer or platform access to tenant analytics/stream.

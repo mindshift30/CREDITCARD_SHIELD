@@ -3,7 +3,7 @@ from __future__ import annotations
 from uuid import uuid4
 
 from sqlalchemy import (
-    Boolean, CheckConstraint, Computed, DateTime, ForeignKey,
+    BigInteger, Boolean, CheckConstraint, Computed, DateTime, ForeignKey,
     ForeignKeyConstraint, Integer, Numeric, String, Text, UniqueConstraint,
     Uuid, func, text,
 )
@@ -87,6 +87,7 @@ class Plan(Identified, Base):
 
 class Organisation(Identified, Base):
     __tablename__ = "organisations"
+    live_sequence = mapped_column(BigInteger,nullable=False,server_default=text("0"))
     name = string()
     status = string(30)
     plan_id = mapped_column(Uuid, ForeignKey("plans.id"), nullable=False)
@@ -160,6 +161,7 @@ class Device(TenantOwned, Base):
 
 class Transaction(TenantOwned, Base):
     __tablename__ = "transactions"
+    live_sequence = mapped_column(BigInteger,nullable=False,server_default=text("0"))
     card_id = uid()
     merchant_id = uid()
     device_id = uid()
@@ -176,6 +178,7 @@ class Transaction(TenantOwned, Base):
     suggested_action = mapped_column(String(50), nullable=False, server_default=text("'simulated_review'"))
     __table_args__ = tenant_constraints(
         uq("organisation_id", "event_key"), tenant_fk("card_id", "cards"),
+        uq("organisation_id","live_sequence"), CheckConstraint("live_sequence > 0",name="positive_live_sequence"),
         tenant_fk("merchant_id", "merchants"), tenant_fk("device_id", "devices"),
         CheckConstraint("amount >= 0", name="nonnegative_amount"),
     )

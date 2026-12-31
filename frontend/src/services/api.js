@@ -28,3 +28,5 @@ export async function fetchHealth(signal) {
    if(!response.ok){const error=new Error(typeof data.detail==='string'?data.detail:'Request failed ('+response.status+')');error.status=response.status;throw error;}
    return data;
  }
+
+export function liveSocketUrl(){const url=new URL(API_URL+"/live/ws",window.location.origin);url.protocol=url.protocol==="https:"?"wss:":"ws:";return url.href;}
