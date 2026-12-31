@@ -1,0 +1,30 @@
+# Local configuration / secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+# frontend
+node_modules/
+build/
+coverage/
+# generated artefacts and large data
+machine_learning/data/raw/
+machine_learning/data/generated/
+*.joblib
+*.pkl
+*.onnx
+*.pt
+*.h5
+*.log
+.pgdata/
+.DS_Store
+
+.local-postgres/
+*.bak.*
