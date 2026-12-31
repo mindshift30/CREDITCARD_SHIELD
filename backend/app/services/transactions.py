@@ -5,7 +5,7 @@ from sqlalchemy import select
 from fastapi import HTTPException
 from app.models import schema as m
 from app.core.security import now
-from app.services import scoring, investigations
+from app.services import scoring, investigations, rules
 from machine_learning.features.shared import extract_features,policy,CATEGORIES,DEVICES,EXTERNAL_FIELDS
 
 def lock_org(db,org_id):
@@ -61,8 +61,14 @@ def ingest_event(db,org_id,event,actor=None,api_key_id=None):
         usage=m.UsageCounter(organisation_id=org_id,month=month,event_count=0);db.add(usage);db.flush()
     if usage.event_count>=limit:raise HTTPException(429,"Simulated event quota exhausted")
     history=db.execute(select(m.Transaction.event_time,m.Transaction.amount).where(m.Transaction.organisation_id==org_id,
-        m.Transaction.card_id==card.id,m.Transaction.event_time<event.event_time).order_by(m.Transaction.event_time.desc()).limit(20)).all()
+        m.Transaction.card_id==card.id,m.Transaction.currency==event.currency,m.Transaction.event_time<event.event_time).order_by(m.Transaction.event_time.desc()).limit(20)).all()
     features=extract_features(event.amount,event.event_time,event.channel,merchant.category,device.device_type,event.location,history)
+    profile={"prior_events":len(history),"currency":event.currency,
+        "mean_amount":round(sum(float(a) for _,a in history)/len(history),2) if history else None,
+        "last_event_at":history[0][0].isoformat() if history else None,
+        "recent_count":features["recent_count"],"amount_deviation":features["amount_deviation"],
+        "window":"20 previous same-card, same-currency events strictly before event time"}
+    anomaly=scoring.anomaly_score(features)
     payload=None
     if event.external:
         payload={"trans_date_trans_time":event.event_time.strftime("%Y-%m-%d %H:%M:%S"),"category":merchant.category,
@@ -70,18 +76,27 @@ def ingest_event(db,org_id,event,actor=None,api_key_id=None):
         assert set(payload)==set(EXTERNAL_FIELDS)
     row=m.Transaction(organisation_id=org_id,card_id=card.id,merchant_id=merchant.id,device_id=device.id,
         amount=event.amount,currency=event.currency,event_time=event.event_time,event_key=event.event_key,
-        channel=event.channel,location=event.location,features_json={"features":features,"event_fingerprint":fingerprint},
+        channel=event.channel,location=event.location,features_json={"features":features,"event_fingerprint":fingerprint,"behaviour_profile":profile,"anomaly":anomaly},
         scoring_status="unavailable",risk_bucket="unavailable",suggested_action="simulated_review")
     db.add(row);db.flush()
+    prediction=None
     try:
         version,score,explanation=scoring.choose_and_score(db,org_id,features,payload)
         bucket,action=policy(score)
         if bucket=="unavailable":raise scoring.ScoringUnavailable("invalid_score")
         row.scoring_status="scored";row.risk_bucket=bucket;row.suggested_action=action
-        db.add(m.Prediction(organisation_id=org_id,transaction_id=row.id,model_version_id=version.id,
-            model_scope_id=org_id,score=round(score,4),explanation_json=explanation,suggested_action=action))
+        prediction=m.Prediction(organisation_id=org_id,transaction_id=row.id,model_version_id=version.id,
+            model_scope_id=org_id,score=round(score,4),anomaly_score=anomaly["score"] if anomaly else None,
+            explanation_json=explanation,suggested_action=action)
+        db.add(prediction)
     except scoring.ScoringUnavailable as e:
         row.scoring_reason=str(e)
+    hits=rules.apply(db,org_id,row,features)
+    if hits:
+        row.features_json={**row.features_json,"rule_reasons":hits}
+        if prediction:
+            prediction.suggested_action=row.suggested_action
+            prediction.explanation_json={**prediction.explanation_json,"rule_reasons":hits}
     if row.risk_bucket in ("high","critical","unavailable"):
         case,_=investigations.create_case(db,row,actor,automatic=True)
         alert=m.Alert(organisation_id=org_id,transaction_id=row.id,case_id=case.id,created_at=now(),

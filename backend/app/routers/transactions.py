@@ -194,10 +194,10 @@ def details(transaction_id:UUID,scope:Tenant=Depends(tenant_scope),db:Session=De
     pred=db.execute(select(m.Prediction,m.ModelVersion).join(m.ModelVersion,m.ModelVersion.id==m.Prediction.model_version_id)
         .where(m.Prediction.organisation_id==org_id,m.Prediction.transaction_id==row.id,m.ModelVersion.organisation_id==org_id)).first()
     cases=db.scalars(select(m.Case.id).where(m.Case.organisation_id==org_id,m.Case.transaction_id==row.id)).all()
-    hits=db.execute(select(m.Rule.id,m.Rule.name).join(m.RuleHit,and_(m.RuleHit.organisation_id==org_id,m.RuleHit.rule_id==m.Rule.id))
+    hits=db.execute(select(m.Rule.id,m.Rule.name,m.Rule.version,m.Rule.definition).join(m.RuleHit,and_(m.RuleHit.organisation_id==org_id,m.RuleHit.rule_id==m.Rule.id))
         .where(m.Rule.organisation_id==org_id,m.RuleHit.transaction_id==row.id)).all()
-    result.update(features=row.features_json.get("features",{}),prediction=None if not pred else {"score":float(pred[0].score),"model_version":pred[1].version,"explanation":pred[0].explanation_json},
-        case_ids=cases,rule_hits=[{"id":i,"name":n} for i,n in hits])
+    result.update(features=row.features_json.get("features",{}),behaviour_profile=row.features_json.get("behaviour_profile"),anomaly=row.features_json.get("anomaly"),prediction=None if not pred else {"score":float(pred[0].score),"model_version":pred[1].version,"explanation":pred[0].explanation_json},
+        case_ids=cases,rule_hits=[{"id":i,"name":n,"version":v,"action":d.get("action"),"reason":"All configured fictional conditions matched"} for i,n,v,d in hits])
     return result
 
 def model_view(v,active):
@@ -206,7 +206,7 @@ def model_view(v,active):
 @router.get("/models")
 def models(scope:Tenant=Depends(operator),db:Session=Depends(get_db)):
     org_id=tenant_id(scope)
-    active=db.scalar(select(m.ModelActivation.model_version_id).where(m.ModelActivation.organisation_id==org_id).order_by(m.ModelActivation.activated_at.desc()).limit(1))
+    active=db.scalar(select(m.ModelActivation.model_version_id).where(m.ModelActivation.organisation_id==org_id).order_by(m.ModelActivation.activated_at.desc(),m.ModelActivation.id.desc()).limit(1))
     return [model_view(v,active) for v in db.scalars(select(m.ModelVersion).where(m.ModelVersion.organisation_id==org_id).order_by(m.ModelVersion.version))]
 
 @router.post("/models/sync")
@@ -221,7 +221,9 @@ def approve(model_id:UUID,data:ModelApproval,scope:Tenant=Depends(admin),db:Sess
     if v.version==scoring.EXTERNAL_VERSION:
         try:scoring.contract(scoring.get_settings().model_api_url or "")
         except scoring.ScoringUnavailable:raise HTTPException(503,"External contract unavailable")
-    elif not v.metrics_json or v.schema_hash!=scoring.SCHEMA_HASH:raise HTTPException(409,"Model has no compatible evaluated artifact")
+    else:
+        try:scoring.check_artifact(v)
+        except scoring.ScoringUnavailable:raise HTTPException(409,"Model has no compatible evaluated artifact")
     v.state="approved";tenant_audit(db,scope,"model.approved",v.id);db.commit();return {"ok":True}
 
 @router.post("/models/{model_id}/activate")
@@ -229,5 +231,43 @@ def activate(model_id:UUID,data:ModelApproval,scope:Tenant=Depends(admin),db:Ses
     service.lock_org(db,tenant_id(scope))
     v=db.scalar(select(m.ModelVersion).where(m.ModelVersion.organisation_id==tenant_id(scope),m.ModelVersion.id==model_id,m.ModelVersion.state=="approved"))
     if not v:raise HTTPException(404,"Approved model unavailable")
-    db.add(m.ModelActivation(organisation_id=tenant_id(scope),model_version_id=v.id,model_scope_id=tenant_id(scope),activated_by=scope.identity.user.id))
+    if v.version==scoring.EXTERNAL_VERSION:
+        try:scoring.contract(scoring.get_settings().model_api_url or "")
+        except scoring.ScoringUnavailable:raise HTTPException(503,"External contract unavailable")
+    else:
+        try:scoring.check_artifact(v)
+        except scoring.ScoringUnavailable:raise HTTPException(409,"Model artifact unavailable")
+    current=db.scalar(select(m.ModelActivation.model_version_id).where(m.ModelActivation.organisation_id==tenant_id(scope))
+        .order_by(m.ModelActivation.activated_at.desc(),m.ModelActivation.id.desc()).limit(1))
+    if current==v.id:return {"ok":True}
+    db.add(m.ModelActivation(organisation_id=tenant_id(scope),model_version_id=v.id,model_scope_id=tenant_id(scope),activated_by=scope.identity.user.id,activated_at=now()))
     tenant_audit(db,scope,"model.activated",v.id);db.commit();return {"ok":True}
+
+
+@router.get("/models/activations")
+def activation_history(scope:Tenant=Depends(operator),db:Session=Depends(get_db)):
+    org=tenant_id(scope)
+    rows=db.execute(select(m.ModelActivation,m.ModelVersion).join(m.ModelVersion,
+        and_(m.ModelVersion.organisation_id==org,m.ModelVersion.id==m.ModelActivation.model_version_id))
+        .where(m.ModelActivation.organisation_id==org).order_by(m.ModelActivation.activated_at.desc(),m.ModelActivation.id.desc()).limit(100))
+    return [{"id":a.id,"model_id":v.id,"version":v.version,"activated_at":a.activated_at} for a,v in rows]
+
+@router.post("/models/rollback")
+def rollback(data:ModelApproval,scope:Tenant=Depends(admin),db:Session=Depends(get_db)):
+    org=tenant_id(scope);service.lock_org(db,org)
+    current=db.scalar(select(m.ModelActivation).where(m.ModelActivation.organisation_id==org)
+        .order_by(m.ModelActivation.activated_at.desc(),m.ModelActivation.id.desc()).limit(1))
+    if not current:raise HTTPException(409,"No active model to roll back")
+    prior=db.scalar(select(m.ModelVersion).join(m.ModelActivation,and_(m.ModelActivation.organisation_id==org,
+        m.ModelActivation.model_version_id==m.ModelVersion.id)).where(m.ModelVersion.organisation_id==org,
+        m.ModelVersion.state=="approved",m.ModelVersion.id!=current.model_version_id)
+        .order_by(m.ModelActivation.activated_at.desc(),m.ModelActivation.id.desc()).limit(1))
+    if not prior:raise HTTPException(409,"No previous approved activation")
+    if prior.version==scoring.EXTERNAL_VERSION:
+        try:scoring.contract(scoring.get_settings().model_api_url or "")
+        except scoring.ScoringUnavailable:raise HTTPException(503,"External contract unavailable")
+    else:
+        try:scoring.check_artifact(prior)
+        except scoring.ScoringUnavailable:raise HTTPException(409,"Previous artifact unavailable")
+    db.add(m.ModelActivation(organisation_id=org,model_version_id=prior.id,model_scope_id=org,activated_by=scope.identity.user.id,activated_at=now()))
+    tenant_audit(db,scope,"model.rolled_back",prior.id);db.commit();return {"ok":True,"model_id":prior.id}

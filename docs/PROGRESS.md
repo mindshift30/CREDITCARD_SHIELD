@@ -1,7 +1,6 @@
 # Progress
 ## Phase 0 - Foundation COMPLETE
-- CRA/FastAPI foundation, health and PostgreSQL 17.12 project-local binaries/cluster verified; env templates, Alembic and README setup. No system service.
-- Backend 4/frontend 3 tests and build passed; live database connected; external score scale 0-100.
+- CRA/FastAPI foundation, health and PostgreSQL 17.12 project-local binaries/cluster verified; env templates, Alembic and README setup. No system service; backend 4/frontend 3 tests and build passed, live DB connected, external score scale 0-100.
 ## Phase 1 - Database COMPLETE
 - 34 SQLAlchemy tables, Alembic 0001, composite tenant FK/unique constraints, platform administrator separate from memberships; seed Bank A/B, seven users, four customers/cards; external candidate per tenant.
 - Backend 12 tests passed; migration round-trip, seed idempotency, database constraints and no drift verified.
@@ -24,4 +23,7 @@
 - Dashboard filters/drill-down, risk comparison and scores, merchant/device summaries and unusual patterns implemented; simulated flagged/verified counts distinct, currency totals separate.
 - Migration 0005 applied, no drift. Durable tenant sequence, scoped live ticket/Origin checks, reconnect replay with dedupe and pause; existing records preserved.
 - Final regression: backend 33 passed (2 dependency warnings), frontend 20 passed, production build passed. Tenant/role checks, drilldown, backdated replay, revocation, pause/reconnect and dedup tested. Actual Uvicorn WebSocket upgrade/invalid-ticket rejection passed; no signed-in manual browser check.
-- Run PostgreSQL per README; install backend requirements, alembic upgrade head, restart uvicorn; frontend npm start. Later phases, custom rules, geography and reports not started.
+## Phase 6 - Advanced ML and rules COMPLETE
+- XGBoost validation-calibrated, Isolation Forest separate anomaly score, grouped SHAP, historical behaviour snapshots; versioned rules/preview, comparison and rollback implemented.
+- Synthetic XGB test precision 0.4568, recall 0.5068, F1 0.4805, PR-AUC 0.5130, ROC-AUC 0.8358, classifier-only p95 14.58ms; validation Brier 0.1138 -> 0.0342, demo hold/urgent thresholds had zero validation recall. Isolation Forest test PR-AUC 0.4012, 155/3200 unusual. Metrics in advanced_metrics.json; no auto-activation, both banks candidate.
+- Backend 36 passed (2 dependency warnings), frontend 24 passed, production build passed; actual SHAP smoke on 3 models, first cold import ~7.9s. Alembic 0005 head/no drift, no new schema. No signed-in manual browser check. Run advanced training per README, restart backend/frontend; Phase 7 not started.

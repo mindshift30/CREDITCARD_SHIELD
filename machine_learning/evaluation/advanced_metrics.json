@@ -1,0 +1,92 @@
+{
+  "schema_hash": "a68e430c0e2a007ede2b7adfd2bf9b87c696e2a1d9bca9c35cc4abb6696b4cd0",
+  "split": "chronological 60/5/10/5/20 train/tune/calibrate/select/test",
+  "distribution": {
+    "train": {
+      "rows": 9600,
+      "fraud": 413,
+      "legitimate": 9187
+    },
+    "tune": {
+      "rows": 800,
+      "fraud": 29,
+      "legitimate": 771
+    },
+    "calibration": {
+      "rows": 1600,
+      "fraud": 52,
+      "legitimate": 1548
+    },
+    "validation": {
+      "rows": 800,
+      "fraud": 35,
+      "legitimate": 765
+    },
+    "test": {
+      "rows": 3200,
+      "fraud": 146,
+      "legitimate": 3054
+    }
+  },
+  "models": {
+    "xgboost": {
+      "artifact_sha256": "57416f3b1f94f6a2bf2d616457df243686e3793acdcd907afdd547981be83efe",
+      "calibrated": true,
+      "validation_pr_auc": 0.3607518799153749,
+      "threshold_validation_f1": 0.14755758946751282,
+      "precision": 0.4567901234567901,
+      "recall": 0.5068493150684932,
+      "f1": 0.4805194805194805,
+      "pr_auc": 0.5129525600534177,
+      "roc_auc": 0.8357936144826906,
+      "confusion_matrix": [
+        [
+          2966,
+          88
+        ],
+        [
+          72,
+          74
+        ]
+      ],
+      "fit_seconds": 0.36927909999212716,
+      "single_row_p50_ms": 9.328499996627215,
+      "single_row_p95_ms": 14.57852500170702,
+      "validation_demo_thresholds": {
+        "31": {
+          "recall": 0.2857142857142857,
+          "false_positives": 7
+        },
+        "61": {
+          "recall": 0.0,
+          "false_positives": 0
+        },
+        "81": {
+          "recall": 0.0,
+          "false_positives": 0
+        }
+      },
+      "depth": 2,
+      "tuning_pr_auc": {
+        "2": 0.6636014074037035,
+        "4": 0.6386324727001712,
+        "6": 0.6197894634649027
+      },
+      "calibration": {
+        "validation_brier_before": 0.11381352251514111,
+        "validation_brier_after": 0.03423581507017515,
+        "validation_log_loss_before": 0.3968445531327925,
+        "validation_log_loss_after": 0.13878601685986994,
+        "test_brier": 0.031086147600248356
+      }
+    }
+  },
+  "anomaly": {
+    "artifact_sha256": "599f1458c7b6f9e6188b329021dab0999a696fe587638a2366f2530acd5dde93",
+    "threshold_validation_95th_percentile": 0.5823280463540539,
+    "test_flagged": 155,
+    "test_pr_auc": 0.40124917821187894,
+    "test_roc_auc": 0.8166451364031901,
+    "meaning": "negative Isolation Forest score_samples; higher is more unusual, not fraud probability"
+  }
+}

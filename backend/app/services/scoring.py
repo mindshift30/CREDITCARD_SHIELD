@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 from machine_learning.features.shared import FEATURE_FIELDS,SCHEMA_HASH,EXTERNAL_FIELDS,EXTERNAL_SCHEMA_HASH,policy
 
 METRICS=ROOT/"machine_learning"/"evaluation"/"synthetic_metrics.json"
+ADVANCED=ROOT/"machine_learning"/"evaluation"/"advanced_metrics.json"
 ARTIFACTS=ROOT/"machine_learning"/"data"/"generated"
 EXTERNAL_VERSION="external-api-candidate"
 LOCAL_NAMES=("logistic_regression","random_forest")
@@ -100,37 +101,132 @@ def ensure_registry(db,org_id):
                     db.add(m.TrainingRun(organisation_id=org_id,dataset_ref="synthetic_transactions.csv",
                         config_json={"model":name,"split":data["split"],"distribution":data["distribution"],"schema_hash":SCHEMA_HASH,"calibrated":False},
                         metrics_json=metric,state="completed"))
+    if ADVANCED.is_file():
+        data=json.loads(ADVANCED.read_text(encoding="utf-8"))
+        if data["schema_hash"]==SCHEMA_HASH:
+            metric=data["models"]["xgboost"]
+            artifact=ARTIFACTS/"xgboost.joblib"
+            version="xgboost-"+metric["artifact_sha256"][:12]
+            if version not in versions and artifact.is_file() and hashlib.sha256(artifact.read_bytes()).hexdigest()==metric["artifact_sha256"]:
+                immutable=ARTIFACTS/(version+".joblib")
+                if not immutable.exists():shutil.copyfile(artifact,immutable)
+                if hashlib.sha256(immutable.read_bytes()).hexdigest()==metric["artifact_sha256"]:
+                    v=m.ModelVersion(organisation_id=org_id,version=version,schema_hash=SCHEMA_HASH,
+                        artefact_ref="machine_learning/data/generated/"+immutable.name,metrics_json=metric,state="candidate")
+                    db.add(v);versions[version]=v
+                    db.add(m.TrainingRun(organisation_id=org_id,dataset_ref="synthetic_transactions.csv",
+                        config_json={"model":"xgboost","split":data["split"],"distribution":data["distribution"],"schema_hash":SCHEMA_HASH,"calibrated":metric["calibrated"]},
+                        metrics_json=metric,state="completed"))
     db.flush()
     return list(versions.values())
 
 @lru_cache(maxsize=4)
 def load_local(filename,checksum):
     path=ARTIFACTS/filename
-    if not re.fullmatch(r"(logistic_regression|random_forest)-[0-9a-f]{12}\.joblib",filename) or not path.is_file():
+    if not re.fullmatch(r"(logistic_regression|random_forest|xgboost)-[0-9a-f]{12}\.joblib",filename) or not path.is_file():
         raise ScoringUnavailable("local_artifact_missing")
     if hashlib.sha256(path.read_bytes()).hexdigest()!=checksum:
         raise ScoringUnavailable("local_artifact_integrity")
     import joblib
     return joblib.load(path)
 
+@lru_cache(maxsize=4)
+def shap_explainer(filename,checksum):
+    import shap
+    artifact=load_local(filename,checksum)
+    model=artifact["pipeline"] if isinstance(artifact,dict) else artifact
+    estimator=model.named_steps["model"]
+    if filename.startswith("logistic_regression"):
+        # LinearExplainer uses a zero transformed reference, explicitly identified below.
+        import numpy as np
+        return shap.LinearExplainer(estimator,np.zeros((2,estimator.coef_.shape[1])))
+    return shap.TreeExplainer(estimator)
+
+def shap_contributions(filename,checksum,model,frame):
+    import numpy as np
+    pre=model.named_steps["preprocess"]
+    values=pre.transform(frame)
+    if hasattr(values,"toarray"):values=values.toarray()
+    explanation=shap_explainer(filename,checksum)(values)
+    contrib=np.asarray(explanation.values)
+    if contrib.ndim==3:contrib=contrib[0,:,1]
+    else:contrib=contrib[0]
+    groups={}
+    for name,transform,cols in pre.transformers_:
+        if name=="numeric":
+            for k,v in zip(cols,contrib[pre.output_indices_[name]]):groups[k]=float(v)
+        if name=="categorical":
+            start=pre.output_indices_[name].start
+            for k,cats in zip(cols,transform.categories_):
+                groups[k]=float(sum(contrib[start:start+len(cats)]));start+=len(cats)
+    if not groups or not all(math.isfinite(v) for v in groups.values()):raise ValueError("Invalid SHAP values")
+    unit="probability units before calibration" if filename.startswith("random_forest") else "raw model log-odds before calibration"
+    return {"method":"shap","explanation":"Grouped SHAP feature contributions in "+unit+"; association, not causation.",
+        "contribution_unit":unit,"contributions":sorted([{"feature":k,"score_delta":round(v,6)} for k,v in groups.items()],key=lambda x:abs(x["score_delta"]),reverse=True)}
+
+@lru_cache(maxsize=2)
+def load_anomaly(checksum):
+    path=ARTIFACTS/"isolation_forest.joblib"
+    if hashlib.sha256(path.read_bytes()).hexdigest()!=checksum:raise ValueError("Anomaly integrity")
+    import joblib
+    return joblib.load(path)
+
+def anomaly_score(features):
+    try:
+        import pandas as pd
+        data=json.loads(ADVANCED.read_text(encoding="utf-8"))
+        if data["schema_hash"]!=SCHEMA_HASH or set(features)!=set(FEATURE_FIELDS):raise ValueError()
+        metric=data["anomaly"]
+        val=float(-load_anomaly(metric["artifact_sha256"]).score_samples(pd.DataFrame([features],columns=list(FEATURE_FIELDS)))[0])
+        if not math.isfinite(val):raise ValueError()
+        cutoff=metric["threshold_validation_95th_percentile"]
+        return {"score":round(val,6),"unusual":bool(val>=cutoff),"threshold":cutoff,"meaning":metric["meaning"]}
+    except Exception:return None
+
+def check_artifact(version):
+    if version.schema_hash!=SCHEMA_HASH:raise ScoringUnavailable("local_schema_mismatch")
+    try:
+        filename=Path(version.artefact_ref).name
+        checksum=version.metrics_json["artifact_sha256"]
+        if hashlib.sha256((ARTIFACTS/filename).read_bytes()).hexdigest()!=checksum:raise ValueError("integrity")
+        load_local(filename,checksum)
+    except Exception:raise ScoringUnavailable("local_artifact_unavailable") from None
+
 def local_score(version,features):
     if version.schema_hash!=SCHEMA_HASH or set(features)!=set(FEATURE_FIELDS):
         raise ScoringUnavailable("local_schema_mismatch")
     try:
         import pandas as pd
-        model=load_local(Path(version.artefact_ref).name,version.metrics_json["artifact_sha256"])
+        filename=Path(version.artefact_ref).name;checksum=version.metrics_json["artifact_sha256"]
+        artifact=load_local(filename,checksum)
+        model=artifact["pipeline"] if isinstance(artifact,dict) else artifact
+        frame=pd.DataFrame([features],columns=list(FEATURE_FIELDS))
+        calibrator=artifact.get("calibrator") if isinstance(artifact,dict) else None
+        def predict(rows):
+            if calibrator is not None:
+                margin=model.named_steps["model"].predict(model.named_steps["preprocess"].transform(rows),output_margin=True)
+                return calibrator.predict_proba(margin.reshape(-1,1))[:,1]*100
+            return model.predict_proba(rows)[:,1]*100
+        score=float(predict(frame)[0])
+        if not math.isfinite(score) or not 0<=score<=100:raise ValueError()
+        label="calibrated synthetic fraud probability (demo)" if calibrator is not None else "model score, not a calibrated probability"
+        try:
+            result=shap_contributions(filename,checksum,model,frame)
+            return score,{"score_label":label,**result}
+        except Exception:
+            pass # Explicit reference perturbation fallback, never masquerades as SHAP.
         pre=model.named_steps["preprocess"]
         references={}
         for name,transform,cols in pre.transformers_:
             if name=="numeric":references.update(zip(cols,map(float,transform.mean_)))
             if name=="categorical":references.update((c,str(cats[0])) for c,cats in zip(cols,transform.categories_))
         rows=[features]+[{**features,k:v} for k,v in references.items()]
-        values=model.predict_proba(pd.DataFrame(rows,columns=list(FEATURE_FIELDS)))[:,1]*100
+        values=predict(pd.DataFrame(rows,columns=list(FEATURE_FIELDS)))
         if not all(math.isfinite(float(v)) and 0<=v<=100 for v in values):
             raise ValueError()
         deltas=[{"feature":k,"score_delta":round(float(values[0]-v),3)} for k,v in zip(references,values[1:])]
         deltas.sort(key=lambda x:abs(x["score_delta"]),reverse=True)
-        return float(values[0]),{"method":"reference_perturbation","score_label":"model score, not a calibrated probability",
+        return float(values[0]),{"method":"reference_perturbation","score_label":label,
             "explanation":"Score change from replacing one feature with its training reference; association, not causation.",
             "contributions":deltas}
     except ScoringUnavailable:raise
