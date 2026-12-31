@@ -16,12 +16,14 @@ export async function fetchHealth(signal) {
       API_URL=parsed.href.replace(/\/$/,'');
    }
  }
- export async function request(path,{method='GET',body,token,org,signal}={}) {
+ export async function request(path,{method='GET',body,token,org,signal,download=false}={}) {
    const headers={Accept:'application/json'};
-   if(body!==undefined)headers['Content-Type']='application/json';
+   const form=typeof FormData!=='undefined'&&body instanceof FormData;
+   if(body!==undefined&&!form)headers['Content-Type']='application/json';
    if(token)headers.Authorization='Bearer '+token;
    if(org)headers['X-Organisation-ID']=org;
-   const response=await fetch(API_URL+path,{method,headers,credentials:'include',body:body===undefined?undefined:JSON.stringify(body),signal});
+   const response=await fetch(API_URL+path,{method,headers,credentials:'include',body:body===undefined?undefined:form?body:JSON.stringify(body),signal});
+   if(download&&response.ok)return response.blob();
    const data=await response.json().catch(()=>({}));
    if(!response.ok){const error=new Error(typeof data.detail==='string'?data.detail:'Request failed ('+response.status+')');error.status=response.status;throw error;}
    return data;

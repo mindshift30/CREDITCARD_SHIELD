@@ -40,10 +40,10 @@ Open http://localhost:3000. API health: http://127.0.0.1:8000/api/v1/health (200
 
 ## Verify
 
-From backend: ` .\.venv\Scripts\python.exe -m pytest -q ` and ` .\.venv\Scripts\python.exe -m alembic current `. Alembic has no schema revisions until Phase 1.
+From backend: ` .\.venv\Scripts\python.exe -m pytest -q ` and ` .\.venv\Scripts\python.exe -m alembic current `. Current migration is 0003 (Phase 3).
 From frontend: `npm test -- --watchAll=false` and `npm run build`.
 
-Phase 0 implements only foundation; tenancy, fraud models and application workflows are not yet implemented. See docs/PRD.md and docs/PROGRESS.md.
+Phases 0-3 implement foundation, tenancy, transaction ingestion and baseline fraud scoring. See docs/PRD.md and docs/PROGRESS.md.
 
 ## Project-local PostgreSQL (Windows)
 
@@ -54,7 +54,7 @@ The verified PostgreSQL 17.12 project-local installation places binaries in `.lo
 & .\.local-postgres\pgsql\bin\pg_ctl.exe -D .\.pgdata -m fast -w stop
 ```
 
-The database listens only on localhost and is not installed as a system service. Start it before FastAPI; never overwrite the existing `backend/.env`. Keep `.pgdata`, the binaries and `.env` out of version control. `MODEL_API_URL` is an optional server-side setting for the external synthetic model; activation and model comparisons belong to the ML phase.
+The database listens only on localhost and is not installed as a system service. Start it before FastAPI; never overwrite the existing `backend/.env`. Keep `.pgdata`, the binaries and `.env` out of version control. `MODEL_API_URL` is an optional server-side setting for the external synthetic model; Phase 3 validates the external contract and compares local baselines.
 
 ## Phase 2: local identity and workspaces
 
@@ -81,4 +81,22 @@ In another terminal, from the project root, run `cd frontend` then `npm start`, 
 
 Access tokens expire after ten minutes; refresh sessions are revocable and rotate on use. The refresh cookie is HttpOnly and SameSite Strict. Local HTTP is development-only; hosted use requires HTTPS, AUTH_COOKIE_SECURE=true, explicit CORS origins, and a production mail/security design (disable DEMO_MAIL_ENABLED).
 
-Public pricing shows fictional quotas; payment and quota enforcement are later phases. The platform role only sees organisation status and aggregate event counts. Tenant role navigation and every scoped API request are checked separately. Fraud scoring, transaction workflows and customer history are not yet implemented.
+Public pricing shows fictional quotas; Phase 3 enforces ingestion quotas. Payment remains a later phase. The platform role only sees organisation status and aggregate event counts. Tenant role navigation and every scoped API request are checked separately. Phase 3 adds transaction ingestion, scoped history and risk scoring.
+
+
+## Phase 3: transactions and ML
+
+With PostgreSQL running, from the project root, install requirements and apply the migration (restart any existing backend process first):
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m alembic upgrade head
+cd ..
+.\backend\.venv\Scripts\python.exe -m machine_learning.training.train synthetic
+.\backend\.venv\Scripts\python.exe -m machine_learning.training.train anonymised
+```
+
+The anonymised experiment requires the local ignored file machine_learning/data/raw/creditcard.csv; it is not used for online scoring. Raw/generated rows and joblib artifacts are excluded from Git. Aggregate measured reports are in machine_learning/evaluation. Synthetic training creates the dataset if required and saves local versioned artifacts. Start FastAPI and CRA using the Phase 2 commands. Sign in as an organisation admin and use Models to sync the local candidates if needed, approve an evaluated candidate and activate it. The simulator's external option uses the configured API only with validated compatible fictional fields; otherwise choose the local option. Failed scoring enters review rather than approval. The external score is already on a 0-100 scale. No real card data, PAN or CVV should be supplied.
+
+Use Simulator for single/batch fictional events, CSV Import to download the template and preview up to 100 rows before importing, and Transactions for scoped filters, details and export. Use Models for actual measured local metrics. Case references are visible; later case-management UI and API-key issuance are out of scope for Phase 3. All demo thresholds and uncalibrated model scores are not production fraud/credit decisions.

@@ -1,0 +1,135 @@
+{
+  "experiment": "anonymised",
+  "schema": [
+    "Time",
+    "V1",
+    "V2",
+    "V3",
+    "V4",
+    "V5",
+    "V6",
+    "V7",
+    "V8",
+    "V9",
+    "V10",
+    "V11",
+    "V12",
+    "V13",
+    "V14",
+    "V15",
+    "V16",
+    "V17",
+    "V18",
+    "V19",
+    "V20",
+    "V21",
+    "V22",
+    "V23",
+    "V24",
+    "V25",
+    "V26",
+    "V27",
+    "V28",
+    "Amount"
+  ],
+  "schema_hash": "a6c1415c0fd55fab1deb793f0d9b8365da5783bf598c3a7bf0576f7c0086a6ad",
+  "split": "chronological 60/20/20, boundaries adjusted for ties",
+  "distribution": {
+    "train": {
+      "rows": 170888,
+      "fraud": 360,
+      "legitimate": 170528
+    },
+    "validation": {
+      "rows": 56957,
+      "fraud": 57,
+      "legitimate": 56900
+    },
+    "test": {
+      "rows": 56962,
+      "fraud": 75,
+      "legitimate": 56887
+    }
+  },
+  "calibrated": false,
+  "score_label": "model score, not a calibrated probability",
+  "models": {
+    "logistic_regression": {
+      "validation_pr_auc": 0.7724517104812206,
+      "threshold_validation_f1": 0.9999763821326663,
+      "precision": 0.9259259259259259,
+      "recall": 0.6666666666666666,
+      "f1": 0.7751937984496124,
+      "pr_auc": 0.7439148642689725,
+      "roc_auc": 0.982010769888844,
+      "confusion_matrix": [
+        [
+          56883,
+          4
+        ],
+        [
+          25,
+          50
+        ]
+      ],
+      "false_positives": 4,
+      "fit_seconds": 3.8239949000126217,
+      "batch_ms_per_row": 0.0008120062497272712,
+      "single_row_p50_ms": 3.2648000051267445,
+      "single_row_p95_ms": 7.864450000488432,
+      "validation_demo_thresholds": {
+        "31": {
+          "recall": 0.8947368421052632,
+          "false_positives": 4011
+        },
+        "61": {
+          "recall": 0.8596491228070176,
+          "false_positives": 1225
+        },
+        "81": {
+          "recall": 0.8596491228070176,
+          "false_positives": 478
+        }
+      }
+    },
+    "random_forest": {
+      "validation_pr_auc": 0.7569590581775147,
+      "threshold_validation_f1": 0.3494415767925013,
+      "precision": 0.8484848484848485,
+      "recall": 0.7466666666666667,
+      "f1": 0.7943262411347518,
+      "pr_auc": 0.794930130437813,
+      "roc_auc": 0.9298841563098775,
+      "confusion_matrix": [
+        [
+          56877,
+          10
+        ],
+        [
+          19,
+          56
+        ]
+      ],
+      "false_positives": 10,
+      "fit_seconds": 21.120034200008377,
+      "batch_ms_per_row": 0.002951293845210643,
+      "single_row_p50_ms": 33.5551000025589,
+      "single_row_p95_ms": 47.156630000972655,
+      "validation_demo_thresholds": {
+        "31": {
+          "recall": 0.7368421052631579,
+          "false_positives": 6
+        },
+        "61": {
+          "recall": 0.5263157894736842,
+          "false_positives": 2
+        },
+        "81": {
+          "recall": 0.19298245614035087,
+          "false_positives": 0
+        }
+      }
+    }
+  },
+  "validation_selected_model": "logistic_regression"
+}

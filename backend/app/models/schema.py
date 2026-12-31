@@ -169,6 +169,11 @@ class Transaction(TenantOwned, Base):
     event_key = string(255)
     channel = string(50)
     location = string(255)
+    features_json = json_object()
+    scoring_status = mapped_column(String(30), nullable=False, server_default=text("'unavailable'"))
+    scoring_reason = string(100, nullable=True)
+    risk_bucket = mapped_column(String(30), nullable=False, server_default=text("'unavailable'"))
+    suggested_action = mapped_column(String(50), nullable=False, server_default=text("'simulated_review'"))
     __table_args__ = tenant_constraints(
         uq("organisation_id", "event_key"), tenant_fk("card_id", "cards"),
         tenant_fk("merchant_id", "merchants"), tenant_fk("device_id", "devices"),
@@ -360,6 +365,7 @@ class ApiKey(TenantOwned, Base):
     prefix = mapped_column(String(64), nullable=False, unique=True)
     secret_hash = string(512)
     scope = json_object()
+    revoked_at = timestamp(nullable=True)
     __table_args__ = tenant_constraints()
 
 

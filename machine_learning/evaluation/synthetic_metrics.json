@@ -1,0 +1,116 @@
+{
+  "experiment": "synthetic",
+  "schema": [
+    "amount",
+    "hour",
+    "channel",
+    "merchant_category",
+    "device_type",
+    "location",
+    "amount_deviation",
+    "recent_count",
+    "seconds_since_previous"
+  ],
+  "schema_hash": "a68e430c0e2a007ede2b7adfd2bf9b87c696e2a1d9bca9c35cc4abb6696b4cd0",
+  "split": "chronological 60/20/20, boundaries adjusted for ties",
+  "distribution": {
+    "train": {
+      "rows": 9600,
+      "fraud": 413,
+      "legitimate": 9187
+    },
+    "validation": {
+      "rows": 3200,
+      "fraud": 116,
+      "legitimate": 3084
+    },
+    "test": {
+      "rows": 3200,
+      "fraud": 146,
+      "legitimate": 3054
+    }
+  },
+  "calibrated": false,
+  "score_label": "model score, not a calibrated probability",
+  "models": {
+    "logistic_regression": {
+      "validation_pr_auc": 0.4753329716484281,
+      "threshold_validation_f1": 0.9093875568459097,
+      "precision": 0.7375,
+      "recall": 0.4041095890410959,
+      "f1": 0.5221238938053098,
+      "pr_auc": 0.5004387685965715,
+      "roc_auc": 0.8363206573907116,
+      "confusion_matrix": [
+        [
+          3033,
+          21
+        ],
+        [
+          87,
+          59
+        ]
+      ],
+      "false_positives": 21,
+      "fit_seconds": 0.062032000001636334,
+      "batch_ms_per_row": 0.0028233749981154688,
+      "single_row_p50_ms": 6.1414000010699965,
+      "single_row_p95_ms": 9.495009996317092,
+      "validation_demo_thresholds": {
+        "31": {
+          "recall": 0.7758620689655172,
+          "false_positives": 1191
+        },
+        "61": {
+          "recall": 0.6293103448275862,
+          "false_positives": 233
+        },
+        "81": {
+          "recall": 0.5,
+          "false_positives": 62
+        }
+      },
+      "artifact_sha256": "e08c0c403c45d09b4502fba46179d2fda41ff679f7f424455917a2105aef0198"
+    },
+    "random_forest": {
+      "validation_pr_auc": 0.44479216874383415,
+      "threshold_validation_f1": 0.403897905085772,
+      "precision": 0.4899328859060403,
+      "recall": 0.5,
+      "f1": 0.49491525423728816,
+      "pr_auc": 0.47728997768007947,
+      "roc_auc": 0.8059988696611675,
+      "confusion_matrix": [
+        [
+          2978,
+          76
+        ],
+        [
+          73,
+          73
+        ]
+      ],
+      "false_positives": 76,
+      "fit_seconds": 0.44769289999385364,
+      "batch_ms_per_row": 0.016010875001484237,
+      "single_row_p50_ms": 33.366650000971276,
+      "single_row_p95_ms": 37.746974991750896,
+      "validation_demo_thresholds": {
+        "31": {
+          "recall": 0.5603448275862069,
+          "false_positives": 142
+        },
+        "61": {
+          "recall": 0.3706896551724138,
+          "false_positives": 30
+        },
+        "81": {
+          "recall": 0.1724137931034483,
+          "false_positives": 6
+        }
+      },
+      "artifact_sha256": "fc7a6a41957086894bd50e54284bc41504843dad7fee731541f508417efe4db1"
+    }
+  },
+  "validation_selected_model": "logistic_regression"
+}
