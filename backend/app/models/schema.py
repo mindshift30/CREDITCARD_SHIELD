@@ -97,6 +97,7 @@ class Organisation(Identified, Base):
 class User(Identified, Base):
     __tablename__ = "users"
     email = mapped_column(String(320), nullable=False, unique=True)
+    name = mapped_column(String(120), nullable=False, server_default=text("'Demo user'"))
     password_hash = string(512)
     status = string(30)
     is_platform_admin = mapped_column(Boolean, nullable=False, server_default=text('false'))
@@ -116,7 +117,8 @@ class Invitation(TenantOwned, Base):
     role = string(40)
     token_hash = mapped_column(String(255), unique=True, nullable=False)
     expires_at = timestamp()
-    __table_args__ = tenant_constraints(CheckConstraint(ROLE_CHECK, name="tenant_role"))
+    status = mapped_column(String(30), nullable=False, server_default=text("'pending'"))
+    __table_args__ = tenant_constraints(CheckConstraint(ROLE_CHECK, name="tenant_role"), CheckConstraint("status IN ('pending', 'accepted', 'revoked')", name="invitation_status"))
 
 
 class Customer(TenantOwned, Base):
@@ -416,3 +418,28 @@ class Dispute(TenantOwned, Base):
     __table_args__ = tenant_constraints(
         tenant_fk("transaction_id", "transactions"), tenant_fk("customer_id", "customers"),
     )
+
+# Phase 2 global identity/session tables.
+class AuthSession(Identified, Base):
+    __tablename__ = "auth_sessions"
+    user_id = mapped_column(Uuid, ForeignKey("users.id"), nullable=False, index=True)
+    refresh_hash = mapped_column(String(64), unique=True, nullable=False)
+    created_at = timestamp(default_now=True)
+    last_seen_at = timestamp(default_now=True)
+    expires_at = timestamp()
+    revoked_at = timestamp(nullable=True)
+    label = string(120)
+
+class PasswordReset(Identified, Base):
+    __tablename__ = "password_resets"
+    user_id = mapped_column(Uuid, ForeignKey("users.id"), nullable=False, index=True)
+    token_hash = mapped_column(String(64), unique=True, nullable=False)
+    expires_at = timestamp()
+    used_at = timestamp(nullable=True)
+
+class SecurityEvent(Identified, Base):
+    __tablename__ = "security_events"
+    user_id = mapped_column(Uuid, ForeignKey("users.id"), nullable=True, index=True)
+    action = string(100)
+    target = string(255)
+    timestamp = timestamp(default_now=True)

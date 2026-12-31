@@ -1,30 +1,19 @@
-import { useEffect, useState } from 'react';
-import { fetchHealth } from './services/api';
+import {useState} from 'react';
+import {BrowserRouter, Routes, Route, Link, NavLink, Navigate, Outlet, useNavigate} from 'react-router-dom';
+import {AuthProvider,useAuth} from './context/AuthContext';
+import {Landing,Features,Pricing,Documentation} from './pages/Public/PublicPages';
+import {AuthPage} from './pages/Auth/AuthPages';
+import {Home,Workspaces,Team,Audit,Profile,Platform,roleNames} from './pages/Workspaces/WorkspacePages';
+import Status from './pages/Public/Status';
 
-export default function App() {
-  const [attempt, setAttempt] = useState(0);
-  const [state, setState] = useState({ kind: 'loading' });
-  useEffect(() => {
-    const controller = new AbortController();
-    setState({ kind: 'loading' });
-    fetchHealth(controller.signal).then(data => {
-      setState({ kind: 'loaded', data });
-    }).catch(error => {
-      if (error.name !== 'AbortError') setState({ kind: 'error' });
-    });
-    return () => controller.abort();
-  }, [attempt]);
-  const backend = state.kind === 'loading' ? 'Checking…' : state.kind === 'loaded' ? 'Reachable' : 'Unreachable';
-  const database = state.kind === 'loaded' ? (state.data.database === 'connected' ? 'Connected' : 'Unavailable') : 'Not verified';
-  return <main className="shell">
-    <header><span className="mark" aria-hidden="true">CS</span><strong>CardShield AI</strong><span className="mode">Simulation only</span></header>
-    <section className="panel" aria-labelledby="heading">
-      <p className="eyebrow">Development foundation</p><h1 id="heading">System status</h1>
-      <p className="intro">Verify that the API and local PostgreSQL database are ready.</p>
-      <dl aria-live="polite"><div><dt>FastAPI</dt><dd>{backend}</dd></div><div><dt>PostgreSQL</dt><dd>{database}</dd></div></dl>
-      {state.kind === 'error' && <p role="alert">Unable to contact the API. Start the backend and try again.</p>}
-      {state.kind === 'loaded' && state.data.database === 'unavailable' && <p role="alert">The API is running, but the database is not connected.</p>}
-      <button onClick={() => setAttempt(attempt + 1)} disabled={state.kind === 'loading'}>Check again</button>
-    </section>
-  </main>;
+function PublicLayout(){return <div className="site"><header className="topbar"><Link className="brand" to="/"><span className="mark">CS</span>CardShield AI</Link><nav aria-label="Public navigation"><NavLink to="/features">Features</NavLink><NavLink to="/pricing">Pricing</NavLink><NavLink to="/documentation">Docs</NavLink><NavLink to="/login">Sign in</NavLink><Link className="primary small" to="/register">Get started</Link></nav></header><main><Outlet/></main><footer>CardShield AI ? Fictional financial simulation only</footer></div>;}
+function Protected(){const auth=useAuth();const navigate=useNavigate();const [error,setError]=useState('');
+ if(!auth.ready)return <main><p role="status">Checking session?</p></main>;
+ if(!auth.session)return <Navigate to="/login" replace/>;
+ if(!auth.workspaceReady)return <main><p role="status">Loading workspaces?</p></main>;
+ const role=auth.role;
+ const nav=role==='platform_admin'?[['/app','Platform overview'],['/app/profile','Profile & sessions']]:role==='organisation_admin'?[['/app','Overview'],['/app/workspaces','Workspaces'],['/app/team','Team'],['/app/audit','Audit history'],['/app/profile','Profile & sessions']]:role==='fraud_analyst'?[['/app','Analyst overview'],['/app/workspaces','Workspaces'],['/app/profile','Profile & sessions']]:role==='customer'?[['/app','Customer overview'],['/app/workspaces','Workspaces'],['/app/profile','Profile & sessions']]:[['/app/workspaces','Workspaces'],['/app/profile','Profile & sessions']];
+ return <div className="app-shell"><aside><Link to="/" className="brand"><span className="mark">CS</span>CardShield AI</Link><p className="eyebrow">{roleNames[role]||'No selected workspace'}</p>{role!=='platform_admin'&&<label>Workspace<select value={auth.org?.id||''} onChange={e=>{auth.selectOrg(e.target.value);navigate('/app');}}>{!auth.org&&<option value="">No workspace</option>}{auth.workspaces.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></label>}<nav aria-label="Workspace navigation">{nav.map(([to,label])=><NavLink key={to} to={to} end>{label}</NavLink>)}</nav><button className="secondary" onClick={async()=>{try{await auth.logout();navigate('/login');}catch(e){setError(e.message);}}}>Sign out</button>{error&&<p role="alert">{error}</p>}</aside><main><div className="app-top"><span>{auth.org?.name||'Platform'}</span><span className="mode">Simulation only</span></div>{auth.workspaceError&&<p role="alert">{auth.workspaceError} <button onClick={auth.loadWorkspaces}>Retry</button></p>}<Outlet/></main></div>;
 }
+function Permit({roles,children}){const {role}=useAuth();return roles.includes(role)?children:<section><h1>Access denied</h1><p>You do not have the required role for this page.</p><Link to="/app">Return to overview</Link></section>;}
+export default function App(){return <BrowserRouter><AuthProvider><Routes><Route element={<PublicLayout/>}><Route index element={<Landing/>}/><Route path="features" element={<Features/>}/><Route path="pricing" element={<Pricing/>}/><Route path="documentation" element={<Documentation/>}/><Route path="status" element={<Status/>}/>{[['login','login'],['register','register'],['forgot-password','forgot'],['reset-password','reset'],['accept-invitation','invite']].map(([path,kind])=><Route key={kind} path={path} element={<AuthPage key={kind} kind={kind}/>}/>)}</Route><Route path="app" element={<Protected/>}><Route index element={<Home/>}/><Route path="workspaces" element={<Permit roles={['organisation_admin','fraud_analyst','customer',undefined]}><Workspaces/></Permit>}/><Route path="team" element={<Permit roles={['organisation_admin']}><Team/></Permit>}/><Route path="audit" element={<Permit roles={['organisation_admin']}><Audit/></Permit>}/><Route path="platform" element={<Permit roles={['platform_admin']}><Platform/></Permit>}/><Route path="profile" element={<Profile/>}/></Route><Route path="*" element={<Navigate to="/" replace/>}/></Routes></AuthProvider></BrowserRouter>;}

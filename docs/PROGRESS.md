@@ -18,4 +18,12 @@
 - Backend pytest: 12 passed, 1 dependency deprecation warning; isolated upgrade/downgrade/re-upgrade, tenant FK/unique checks, shared scope and seed idempotency passed.
 - Live database: Alembic 0001 (head), no schema drift; seed executed twice and verified.
 - Run PostgreSQL per README; from backend: .\.venv\Scripts\python.exe -m alembic upgrade head; .\.venv\Scripts\python.exe -m app.database.seed; .\.venv\Scripts\python.exe -m pytest -q
-- Pending: Phase 2 auth and tenancy; no Phase 2 work started.
+
+## Phase 2 - Identity and tenancy COMPLETE
+- Argon2id passwords, signed short-lived JWT, rotating revocable refresh sessions, profile and password changes; local reset and single-use invitation mail, team/workspace management and audit records.
+- Separate platform/admin/analyst/customer navigation, protected routes and server-side scope checks; platform access limited to organisation status and aggregate usage. Public Landing, Features/About, Pricing, Documentation and system status pages.
+- Alembic 0002 (head) applied: 37 application tables, no drift; localhost health 200, protected routes 401 without auth. Seven seed accounts remain disabled; interactive local provisioning script added and redirected input refused.
+- Backend 18 tests passed (2 deprecation warnings); frontend 9 tests passed (React Router deprecation warnings); production build compiled. Tests cover role/tenant isolation, revocation, refresh, invitations, reset and migration round-trip.
+- Run PostgreSQL per README; from backend: .\.venv\Scripts\python.exe -m app.database.enable_seed_accounts (type unique passwords locally), then uvicorn per README; frontend npm start.
+- Signing key and local demo mail excluded from Git. Hosted HTTPS/secure cookies and production mail/rate limiting require deployment hardening; no real payment processing.
+- Pending: Phase 3 and subsequent transaction, ML and other workflows. No Phase 3 work started.

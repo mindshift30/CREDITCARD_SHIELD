@@ -1,11 +1,16 @@
 from functools import lru_cache
 from pathlib import Path
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=Path(__file__).resolve().parents[2] / ".env", extra="ignore")
     database_url: str | None = None
+    auth_signing_key: SecretStr | None = None
+    auth_cookie_secure: bool = False
+    demo_mail_enabled: bool = True
+    demo_frontend_url: str = "http://localhost:3000"
     model_api_url: str | None = None
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 

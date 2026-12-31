@@ -28,3 +28,5 @@ machine_learning/data/generated/
 
 .local-postgres/
 *.bak.*
+
+.local-demo-mail/
