@@ -1,8 +1,10 @@
 import csv,io
+from app.services import plans
+from app.services.exports import spreadsheet_cell
 from datetime import datetime,timedelta
 from decimal import Decimal
 from uuid import UUID,uuid4
-from fastapi import APIRouter,Depends,HTTPException,Query,UploadFile,File,Header
+from fastapi import Request,APIRouter,Depends,HTTPException,Query,UploadFile,File,Header
 from fastapi.responses import Response
 from sqlalchemy import select,and_,or_,func,String
 from sqlalchemy.orm import Session
@@ -53,11 +55,13 @@ def key_scope(db,raw):
     if not raw or len(raw)>200 or "." not in raw:raise HTTPException(401,"Invalid ingestion key")
     prefix,secret=raw.split(".",1)
     key=db.scalar(select(m.ApiKey).where(m.ApiKey.prefix==prefix,m.ApiKey.secret_hash==digest(secret),m.ApiKey.revoked_at.is_(None)))
-    if not key or key.scope.get("ingest") is not True:raise HTTPException(403,"Invalid ingestion key or scope")
+    if not key or key.expires_at<=now() or key.scope.get("ingest") is not True:raise HTTPException(403,"Invalid ingestion key or scope")
     return key
 
 @router.post("/transactions/ingest")
-def ingest(event:Event,x_api_key:str|None=Header(default=None,alias="X-API-Key"),db:Session=Depends(get_db)):
+def ingest(request:Request,event:Event,x_api_key:str|None=Header(default=None,alias="X-API-Key"),db:Session=Depends(get_db)):
+    from app.routers.auth import throttle
+    throttle(request,"ingestion",120)
     key=key_scope(db,x_api_key)
     row,duplicate=service.ingest_event(db,key.organisation_id,event,api_key_id=key.id)
     result=service.summary(row,duplicate);db.commit();return result
@@ -135,6 +139,8 @@ def query(scope):
     return q
 
 def filters(q,search,risk,decision,start,end,min_amount,max_amount,scope,merchant_id=None,device_id=None,flagged=False,case_state=None,disposition=None,currency=None,unusual=False):
+    if scope.membership.role=="customer" and (risk or case_state or disposition or unusual or flagged or merchant_id or device_id):
+        raise HTTPException(403,"Staff filters unavailable")
     if merchant_id:q=q.where(m.Transaction.merchant_id==merchant_id)
     if device_id:q=q.where(m.Transaction.device_id==device_id)
     if currency:q=q.where(m.Transaction.currency==currency)
@@ -149,7 +155,7 @@ def filters(q,search,risk,decision,start,end,min_amount,max_amount,scope,merchan
         elif case_state:q=q.where(m.Case.status==case_state)
         if disposition=="unreviewed":q=q.where(m.Case.disposition.is_(None))
         elif disposition:q=q.where(m.Case.status=="closed",m.Case.disposition==disposition)
-    if search:q=q.where(or_(m.Transaction.event_key.ilike("%"+search+"%"),m.Transaction.id.cast(String).ilike("%"+search+"%"),m.Card.token.ilike("%"+search+"%"),m.Merchant.fictional_ref.ilike("%"+search+"%")))
+    if search:q=q.where(or_(m.Transaction.event_key.ilike("%"+search+"%"),m.Transaction.id.cast(String).ilike("%"+search+"%"),(m.Card.last_four if scope.membership.role=="customer" else m.Card.token).ilike("%"+search+"%"),m.Merchant.fictional_ref.ilike("%"+search+"%")))
     if risk:q=q.where(m.Transaction.risk_bucket==risk)
     if decision:q=q.where(m.Transaction.suggested_action==decision)
     if start and start.tzinfo is None or end and end.tzinfo is None:raise HTTPException(422,"Use timezone-aware date filters")
@@ -159,16 +165,22 @@ def filters(q,search,risk,decision,start,end,min_amount,max_amount,scope,merchan
     if max_amount is not None:q=q.where(m.Transaction.amount<=max_amount)
     return q
 
-def row_view(row,card,merchant):
+def row_view(row,card,merchant,scope):
+    if scope.membership.role=="customer":
+        return {"id":row.id,"event_key":row.event_key,"amount":str(row.amount),"currency":row.currency,
+                "event_time":row.event_time,"channel":row.channel,"location":row.location,
+                "card_last_four":card.last_four,"merchant":merchant.fictional_ref,
+                "suggested_action":row.suggested_action,"simulated":True}
     return {**service.summary(row),"card_last_four":card.last_four,"merchant":merchant.fictional_ref}
 
+@router.get("/me/transactions",dependencies=[Depends(require_roles("customer"))])
 @router.get("/transactions")
 def list_transactions(search:str=Query("",max_length=100),risk:str|None=None,decision:str|None=None,
     start:datetime|None=None,end:datetime|None=None,min_amount:Decimal|None=None,max_amount:Decimal|None=None,
     offset:int=Query(0,ge=0),limit:int=Query(25,ge=1,le=100),merchant_id:UUID|None=None,device_id:UUID|None=None,
     flagged:bool=False,case_state:str|None=None,disposition:str|None=None,currency:str|None=None,unusual:bool=False,scope:Tenant=Depends(tenant_scope),db:Session=Depends(get_db)):
     q=filters(query(scope),search,risk,decision,start,end,min_amount,max_amount,scope,merchant_id,device_id,flagged,case_state,disposition,currency,unusual)
-    return [row_view(*r) for r in db.execute(q.order_by(m.Transaction.event_time.desc(),m.Transaction.id).offset(offset).limit(limit)).all()]
+    return [row_view(*r,scope) for r in db.execute(q.order_by(m.Transaction.event_time.desc(),m.Transaction.id).offset(offset).limit(limit)).all()]
 
 @router.get("/transactions/export")
 def export_transactions(search:str=Query("",max_length=100),risk:str|None=None,decision:str|None=None,
@@ -177,10 +189,11 @@ def export_transactions(search:str=Query("",max_length=100),risk:str|None=None,d
     scope:Tenant=Depends(tenant_scope),db:Session=Depends(get_db)):
     q=filters(query(scope),search,risk,decision,start,end,min_amount,max_amount,scope,merchant_id,device_id,flagged,case_state,disposition,currency,unusual)
     buf=io.StringIO();writer=csv.writer(buf)
-    writer.writerow(["id","event_key","timestamp","amount","currency","last_four","merchant","risk","decision","simulated"])
+    staff=scope.membership.role!="customer"
+    writer.writerow(["id","event_key","timestamp","amount","currency","last_four","merchant",*(["risk"] if staff else []),"decision","simulated"])
     for row,card,merchant in db.execute(q.order_by(m.Transaction.event_time.desc()).limit(1000)):
-        writer.writerow([row.id,row.event_key,row.event_time.isoformat(),str(row.amount),row.currency,card.last_four,
-                         merchant.fictional_ref,row.risk_bucket,row.suggested_action,"true"])
+        writer.writerow(map(spreadsheet_cell,[row.id,row.event_key,row.event_time.isoformat(),str(row.amount),row.currency,card.last_four,
+                         merchant.fictional_ref,*([row.risk_bucket] if staff else []),row.suggested_action,"true"]))
     return Response(buf.getvalue(),media_type="text/csv",headers={"Content-Disposition":"attachment; filename=simulated-transactions.csv"})
 
 @router.get("/transactions/{transaction_id}")
@@ -188,7 +201,7 @@ def details(transaction_id:UUID,scope:Tenant=Depends(tenant_scope),db:Session=De
     found=db.execute(query(scope).where(m.Transaction.id==transaction_id)).first()
     if not found:raise HTTPException(404,"Transaction unavailable")
     row,card,merchant=found;org_id=tenant_id(scope)
-    result=row_view(row,card,merchant)
+    result=row_view(row,card,merchant,scope)
     # Customers get only their own simulated transaction/outcome, not internal fraud evidence.
     if scope.membership.role=="customer":return result
     pred=db.execute(select(m.Prediction,m.ModelVersion).join(m.ModelVersion,m.ModelVersion.id==m.Prediction.model_version_id)
@@ -196,8 +209,17 @@ def details(transaction_id:UUID,scope:Tenant=Depends(tenant_scope),db:Session=De
     cases=db.scalars(select(m.Case.id).where(m.Case.organisation_id==org_id,m.Case.transaction_id==row.id)).all()
     hits=db.execute(select(m.Rule.id,m.Rule.name,m.Rule.version,m.Rule.definition).join(m.RuleHit,and_(m.RuleHit.organisation_id==org_id,m.RuleHit.rule_id==m.Rule.id))
         .where(m.Rule.organisation_id==org_id,m.RuleHit.transaction_id==row.id)).all()
-    result.update(features=row.features_json.get("features",{}),behaviour_profile=row.features_json.get("behaviour_profile"),anomaly=row.features_json.get("anomaly"),prediction=None if not pred else {"score":float(pred[0].score),"model_version":pred[1].version,"explanation":pred[0].explanation_json},
+    if plans.current(db,scope.organisation).code==plans.ENTERPRISE:
+        result["reconstruction"]=row.features_json.get("reconstruction")
+    result["assessment"]=row.features_json.get("assessment")
+    result.update(features=row.features_json.get("features",{}),behaviour_profile=row.features_json.get("behaviour_profile"),anomaly=row.features_json.get("anomaly"),prediction=None if not pred else {"id":pred[0].id,"score":float(pred[0].score),"model_version":pred[1].version,"explanation":pred[0].explanation_json},
         case_ids=cases,rule_hits=[{"id":i,"name":n,"version":v,"action":d.get("action"),"reason":"All configured fictional conditions matched"} for i,n,v,d in hits])
+    if plans.current(db,scope.organisation).code not in plans.PAID:
+        result["assessment"]=None
+        result["rule_hits"]=[]
+        result["anomaly"]=None
+        if result["prediction"]:
+            result["prediction"]["explanation"]={"explanation":"Baseline simulated score"}
     return result
 
 def model_view(v,active):
@@ -207,7 +229,11 @@ def model_view(v,active):
 def models(scope:Tenant=Depends(operator),db:Session=Depends(get_db)):
     org_id=tenant_id(scope)
     active=db.scalar(select(m.ModelActivation.model_version_id).where(m.ModelActivation.organisation_id==org_id).order_by(m.ModelActivation.activated_at.desc(),m.ModelActivation.id.desc()).limit(1))
-    return [model_view(v,active) for v in db.scalars(select(m.ModelVersion).where(m.ModelVersion.organisation_id==org_id).order_by(m.ModelVersion.version))]
+    versions=db.scalars(select(m.ModelVersion).where(m.ModelVersion.organisation_id==org_id).order_by(m.ModelVersion.version)).all()
+    if plans.current(db,scope.organisation).code!=plans.ENTERPRISE:
+        baseline=scoring.approved_baseline(versions)
+        active=baseline.id if baseline else None
+    return [model_view(v,active) for v in versions]
 
 @router.post("/models/sync")
 def sync(scope:Tenant=Depends(admin),db:Session=Depends(get_db)):
@@ -215,9 +241,10 @@ def sync(scope:Tenant=Depends(admin),db:Session=Depends(get_db)):
 
 @router.post("/models/{model_id}/approve")
 def approve(model_id:UUID,data:ModelApproval,scope:Tenant=Depends(admin),db:Session=Depends(get_db)):
-    service.lock_org(db,tenant_id(scope))
+    org=service.lock_org(db,tenant_id(scope))
     v=db.scalar(select(m.ModelVersion).where(m.ModelVersion.organisation_id==tenant_id(scope),m.ModelVersion.id==model_id))
     if not v:raise HTTPException(404,"Model unavailable")
+    if not v.version.startswith("logistic_regression-"):plans.check(db,org,True)
     if v.version==scoring.EXTERNAL_VERSION:
         try:scoring.contract(scoring.get_settings().model_api_url or "")
         except scoring.ScoringUnavailable:raise HTTPException(503,"External contract unavailable")
@@ -228,7 +255,7 @@ def approve(model_id:UUID,data:ModelApproval,scope:Tenant=Depends(admin),db:Sess
 
 @router.post("/models/{model_id}/activate")
 def activate(model_id:UUID,data:ModelApproval,scope:Tenant=Depends(admin),db:Session=Depends(get_db)):
-    service.lock_org(db,tenant_id(scope))
+    plans.check(db,service.lock_org(db,tenant_id(scope)),True)
     v=db.scalar(select(m.ModelVersion).where(m.ModelVersion.organisation_id==tenant_id(scope),m.ModelVersion.id==model_id,m.ModelVersion.state=="approved"))
     if not v:raise HTTPException(404,"Approved model unavailable")
     if v.version==scoring.EXTERNAL_VERSION:
@@ -254,7 +281,7 @@ def activation_history(scope:Tenant=Depends(operator),db:Session=Depends(get_db)
 
 @router.post("/models/rollback")
 def rollback(data:ModelApproval,scope:Tenant=Depends(admin),db:Session=Depends(get_db)):
-    org=tenant_id(scope);service.lock_org(db,org)
+    org=tenant_id(scope);plans.check(db,service.lock_org(db,org),True)
     current=db.scalar(select(m.ModelActivation).where(m.ModelActivation.organisation_id==org)
         .order_by(m.ModelActivation.activated_at.desc(),m.ModelActivation.id.desc()).limit(1))
     if not current:raise HTTPException(409,"No active model to roll back")

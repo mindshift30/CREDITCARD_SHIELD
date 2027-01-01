@@ -5,6 +5,7 @@ const AuthContext = createContext(null);
 export const useAuth = () => useContext(AuthContext);
 export function AuthProvider({children}) {
   const [session,setSession]=useState(null);
+  const [offline,setOffline]=useState(false);
   const [ready,setReady]=useState(false);
   const [workspaces,setWorkspaces]=useState([]);
   const [org,setOrg]=useState(null);
@@ -22,7 +23,7 @@ export function AuthProvider({children}) {
     if (!refreshPromise.current) refreshPromise.current=request('/auth/refresh',{method:'POST'}).then(data=>{apply(data);return data;}).catch(e=>{apply(null);throw e;}).finally(()=>{refreshPromise.current=null;});
     return refreshPromise.current;
   },[apply]);
-  useEffect(()=>{refresh().catch(()=>{}).finally(()=>setReady(true));},[refresh]);
+  useEffect(()=>{refresh().catch(e=>setOffline(e?.message?.startsWith("Cannot reach CardShield")===true)).finally(()=>setReady(true));},[refresh]);
   const call=useCallback(async(path,options={})=>{
     try{return await request(path,{...options,token:token.current,org:options.org===false?null:org?.id});}
     catch(e){if(e.status!==401||!token.current)throw e; const data=await refresh();return request(path,{...options,token:data.access_token,org:options.org===false?null:org?.id});}
@@ -45,5 +46,6 @@ export function AuthProvider({children}) {
   async function logout(){await call('/auth/logout',{method:'POST',org:false});apply(null);setOrg(null);setWorkspaces([]);}
   function dropSession(){apply(null);setOrg(null);setWorkspaces([]);}
   const role=session?.user?.is_platform_admin?'platform_admin':org?.role;
+  if(offline)return <main className="site"><h1>CardShield is offline</h1><p role="alert">Cannot reach the local server. Start CardShield and try again.</p><button onClick={()=>window.location.reload()}>Retry connection</button></main>;
   return <AuthContext.Provider value={{session,ready,workspaces,org,role,workspaceReady,workspaceError,call,signIn,logout,dropSession,loadWorkspaces,selectOrg:id=>setOrg(workspaces.find(x=>x.id===id)||null)}}>{children}</AuthContext.Provider>;
 }

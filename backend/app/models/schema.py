@@ -3,7 +3,7 @@ from __future__ import annotations
 from uuid import uuid4
 
 from sqlalchemy import (
-    BigInteger, Boolean, CheckConstraint, Computed, DateTime, ForeignKey,
+    LargeBinary, BigInteger, Boolean, CheckConstraint, Computed, DateTime, ForeignKey,
     ForeignKeyConstraint, Integer, Numeric, String, Text, UniqueConstraint,
     Uuid, func, text,
 )
@@ -86,6 +86,10 @@ class Plan(Identified, Base):
 
 
 class Organisation(Identified, Base):
+    owner_id = mapped_column(Uuid, ForeignKey("users.id"), nullable=True)
+    custom_limits = json_object()
+    autoencoder_version = string(80, nullable=True)
+    portal_settings = json_object()
     __tablename__ = "organisations"
     live_sequence = mapped_column(BigInteger,nullable=False,server_default=text("0"))
     name = string()
@@ -315,6 +319,18 @@ class TrainingRun(TenantOwned, Base):
     __table_args__ = tenant_constraints()
 
 
+class AgentJob(TenantOwned, Base):
+    __tablename__ = "agent_jobs"
+    requester_id = uid()
+    case_id = uid(nullable=True)
+    kind = string(30)
+    state = string(30)
+    result = json_object()
+    created_at = timestamp(default_now=True)
+    __table_args__ = tenant_constraints(tenant_fk("requester_id","memberships","user_id"),
+                                        tenant_fk("case_id","cases"))
+
+
 class KnowledgeDocument(TenantOwned, Base):
     __tablename__ = "knowledge_documents"
     title = string()
@@ -355,6 +371,7 @@ class Subscription(TenantOwned, Base):
 
 class UsageCounter(TenantOwned, Base):
     __tablename__ = "usage_counters"
+    api_count = mapped_column(Integer, nullable=False, server_default=text("0"))
     month = string(7)
     event_count = mapped_column(Integer, nullable=False, server_default=text("0"))
     __table_args__ = tenant_constraints(
@@ -365,6 +382,8 @@ class UsageCounter(TenantOwned, Base):
 
 class Invoice(TenantOwned, Base):
     __tablename__ = "invoices"
+    created_at = timestamp(default_now=True)
+    plan_change = json_object()
     amount = money()
     status = string(30)
     simulated = mapped_column(Boolean, nullable=False, server_default=text("true"))
@@ -377,6 +396,8 @@ class Invoice(TenantOwned, Base):
 
 class ApiKey(TenantOwned, Base):
     __tablename__ = "api_keys"
+    name = mapped_column(String(80), nullable=False, server_default=text("'Legacy'"))
+    expires_at = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now() + interval '30 days'"))
     prefix = mapped_column(String(64), nullable=False, unique=True)
     secret_hash = string(512)
     scope = json_object()
@@ -394,6 +415,7 @@ class Webhook(TenantOwned, Base):
 
 class Outbox(TenantOwned, Base):
     __tablename__ = "outbox"
+    created_at = timestamp(default_now=True)
     event_id = uid()
     payload = json_object()
     state = string(30)
@@ -402,6 +424,8 @@ class Outbox(TenantOwned, Base):
 
 class Delivery(TenantOwned, Base):
     __tablename__ = "deliveries"
+    next_attempt = timestamp(default_now=True)
+    history = json_object()
     event_id = uid()
     webhook_id = uid()
     attempts = mapped_column(Integer, nullable=False, server_default=text("0"))
@@ -414,6 +438,8 @@ class Delivery(TenantOwned, Base):
 
 
 class Report(TenantOwned, Base):
+    content = mapped_column(LargeBinary, nullable=True)
+    created_at = timestamp(default_now=True)
     __tablename__ = "reports"
     creator_id = uid()
     filters = json_object()
@@ -431,6 +457,7 @@ class AuditLog(TenantOwned, Base):
 
 
 class Dispute(TenantOwned, Base):
+    reason = string(300, nullable=True)
     __tablename__ = "disputes"
     transaction_id = uid()
     customer_id = uid()

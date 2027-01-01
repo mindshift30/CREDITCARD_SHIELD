@@ -59,6 +59,7 @@ def batch(db,token,after):
     finally:
         db.rollback()   # release read transaction and connection between polls
 
+@router.websocket("/ws/transactions")
 @router.websocket("/live/ws")
 async def live(ws:WebSocket,db:Session=Depends(get_db)):
     if ws.headers.get("origin") not in get_settings().cors_origins:

@@ -25,7 +25,10 @@ def add(session, model, label, **values):
 
 
 def seed(session, include_external=False):
-    plan = add(session, Plan, "plan", code="demo", limits={})
+    from app.routers.auth import ensure_plans
+    from sqlalchemy import select
+    ensure_plans(session)
+    plan = session.scalar(select(Plan.id).where(Plan.code=="enterprise_demo"))
     add(session, User, "platform-admin", email="platform-admin@example.invalid",
         password_hash="!disabled-seed-account", status="disabled", is_platform_admin=True)
     for name in ("Bank A", "Bank B"):
@@ -39,6 +42,8 @@ def seed(session, include_external=False):
                        is_platform_admin=False)
             add(session, Membership, slug + ":membership:" + role,
                 organisation_id=org, user_id=user, role=role, status="active")
+            if role == "organisation_admin":
+                session.execute(Organisation.__table__.update().where(Organisation.id==org, Organisation.owner_id.is_(None)).values(owner_id=user))
             if role == "customer":
                 customer = add(session, Customer, slug + ":customer-record",
                                organisation_id=org, user_id=user,

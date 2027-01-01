@@ -74,23 +74,27 @@ def main():
     url = make_url(get_settings().database_url or "")
     if url.host not in ("localhost", "127.0.0.1", "::1"):
         raise SystemExit("This script only runs on the local demo database.")
+    with Session(get_engine()) as db, password_prompt(args.gui) as ask:
+        provision(db, ask)
+    print("Seed account provisioning completed.")
+
+
+def provision(db, ask):
     ids = [seed_id("platform-admin")] + [
         seed_id(f"{bank}:{role}") for bank in ("bank-a", "bank-b") for role in TENANT_ROLES
     ]
-    with Session(get_engine()) as db, password_prompt(args.gui) as ask:
-        users = db.scalars(select(User).where(User.id.in_(ids)).order_by(User.email)).all()
-        if len(users) != len(ids):
-            raise SystemExit("Run the seed script first.")
-        for user in users:
-            if user.status == "active":
-                print(f"{user.email}: already enabled; skipped")
-                continue
-            password = ask(user.email)
-            user.password_hash = hash_password(password)
-            user.status = "active"
-            del password
-        db.commit()
-    print("Seed account provisioning completed.")
+    users = db.scalars(select(User).where(User.id.in_(ids)).order_by(User.email)).all()
+    if len(users) != len(ids):
+        raise SystemExit("Run the seed script first.")
+    for user in users:
+        if user.status == "active":
+            print(f"{user.email}: already enabled; skipped")
+            continue
+        password = ask(user.email)
+        user.password_hash = hash_password(password)
+        user.status = "active"
+        del password
+    db.commit()
 
 
 if __name__ == "__main__":

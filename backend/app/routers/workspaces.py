@@ -10,7 +10,7 @@ from app.core.security import new_token, digest, now, hash_password, verify_pass
 from app.models import schema as m
 from app.schemas import auth as a
 from app.routers.auth import create_workspace, issue, throttle, cookie_origin, PLANS
-from app.services import demo_mail
+from app.services import demo_mail, plans as policy
 
 router=APIRouter(tags=["workspaces"])
 admin=require_roles("organisation_admin")
@@ -18,7 +18,7 @@ admin=require_roles("organisation_admin")
 def org_view(org,role=None,plan=None):
     result={"id":org.id,"name":org.name,"status":org.status}
     if role: result["role"]=role
-    if plan: result["plan"]={"code":plan.code,"limits":plan.limits}
+    if plan: result["plan"]={"code":plan.code,"limits":{**plan.limits,**(org.custom_limits if plan.code==policy.ENTERPRISE else {})}}
     return result
 
 @router.get("/plans")
@@ -36,6 +36,7 @@ def organisations(auth:Identity=Depends(identity),db:Session=Depends(get_db)):
 @router.post("/organisations",status_code=201)
 def new_workspace(data:a.Workspace,auth:Identity=Depends(identity),db:Session=Depends(get_db)):
     if auth.user.is_platform_admin: raise HTTPException(403,"Platform role cannot create tenant membership")
+    policy.check_workspace(db,auth.user)
     org=create_workspace(db,auth.user,data.name); result=org_view(org,"organisation_admin"); db.commit()
     return result
 
@@ -45,7 +46,7 @@ def workspace(scope:Tenant=Depends(tenant_scope),db:Session=Depends(get_db)):
 
 def lock_org(db,scope):
     org=db.scalar(select(m.Organisation).where(m.Organisation.id==scope.organisation.id,
-        m.Organisation.status=="active").with_for_update())
+        m.Organisation.status=="active").with_for_update().execution_options(populate_existing=True))
     role=db.scalar(select(m.Membership.role).where(m.Membership.organisation_id==scope.organisation.id,
         m.Membership.user_id==scope.identity.user.id,m.Membership.status=="active"))
     if not org or role!="organisation_admin": raise HTTPException(403,"Workspace administrator required")
@@ -99,7 +100,7 @@ def invitations(offset:int=Query(0,ge=0),limit:int=Query(25,ge=1,le=100),scope:T
 
 @router.post("/invitations",status_code=201)
 def invite(data:a.Invite,scope:Tenant=Depends(admin),db:Session=Depends(get_db)):
-    lock_org(db,scope)
+    policy.check_seat(db,lock_org(db,scope))
     user=db.scalar(select(m.User).where(m.User.email==data.email))
     if user:
         if user.is_platform_admin: raise HTTPException(400,"Account cannot join a tenant")
@@ -130,10 +131,11 @@ def accept(data:a.InviteAccept,request:Request,response:Response,db:Session=Depe
     throttle(request,"accept",8); cookie_origin(request)
     initial=db.scalar(select(m.Invitation).where(m.Invitation.token_hash==digest(data.token)))
     if not initial: raise HTTPException(400,"Invalid or expired invitation")
-    org=db.scalar(select(m.Organisation).where(m.Organisation.id==initial.organisation_id,m.Organisation.status=="active").with_for_update())
+    org=db.scalar(select(m.Organisation).where(m.Organisation.id==initial.organisation_id,m.Organisation.status=="active").with_for_update().execution_options(populate_existing=True))
     row=db.scalar(select(m.Invitation).where(m.Invitation.organisation_id==initial.organisation_id,m.Invitation.id==initial.id,
        m.Invitation.status=="pending",m.Invitation.expires_at>now()).with_for_update())
     if not org or not row: raise HTTPException(400,"Invalid or expired invitation")
+    policy.check_seat(db,org)
     user=db.scalar(select(m.User).where(m.User.email==row.email))
     if not data.password: raise HTTPException(400,"Password required")
     if user:
@@ -155,8 +157,13 @@ def accept(data:a.InviteAccept,request:Request,response:Response,db:Session=Depe
     return issue(db,user,request,response)
 
 @router.get("/audit-logs")
-def audit_logs(offset:int=Query(0,ge=0),limit:int=Query(25,ge=1,le=100),scope:Tenant=Depends(admin),db:Session=Depends(get_db)):
-    rows=db.scalars(select(m.AuditLog).where(m.AuditLog.organisation_id==scope.organisation.id)
+def audit_logs(search:str=Query("",max_length=100),offset:int=Query(0,ge=0),limit:int=Query(25,ge=1,le=100),scope:Tenant=Depends(admin),db:Session=Depends(get_db)):
+    from sqlalchemy import or_, String
+    log=m.AuditLog
+    query=select(log).where(log.organisation_id==scope.organisation.id)
+    if search:
+        query=query.where(or_(*(field.icontains(search,autoescape=True) for field in (log.action,log.target,log.actor.cast(String)))))
+    rows=db.scalars(query
        .order_by(m.AuditLog.timestamp.desc()).offset(offset).limit(limit)).all()
     return [{"id":r.id,"actor":r.actor,"action":r.action,"target":r.target,"timestamp":r.timestamp} for r in rows]
 

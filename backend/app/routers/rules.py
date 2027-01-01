@@ -6,18 +6,19 @@ from app.core.permissions import Tenant,require_roles,tenant_audit
 from app.database.session import get_db
 from app.models import schema as m
 from app.services import rules
+from app.services.plans import check, entitled
 from app.services.transactions import lock_org
 
 router=APIRouter(tags=["custom rules"])
-operator=require_roles("organisation_admin","fraud_analyst")
-admin=require_roles("organisation_admin")
+operator=entitled("organisation_admin","fraud_analyst")
+admin=entitled("organisation_admin")
 def view(r):return {"id":r.id,"name":r.name,"version":r.version,**r.definition}
 @router.get("/rules")
 def list_rules(scope:Tenant=Depends(operator),db:Session=Depends(get_db)):
     return [view(r) for r in rules.latest(db,scope.organisation.id)]
 @router.post("/rules",status_code=201)
 def create(data:rules.CreateRule,scope:Tenant=Depends(admin),db:Session=Depends(get_db)):
-    org=scope.organisation.id;lock_org(db,org)
+    org=scope.organisation.id;check(db,lock_org(db,org))
     if db.scalar(select(m.Rule.id).where(m.Rule.organisation_id==org,m.Rule.name==data.name).limit(1)):
         raise HTTPException(409,"Rule name already exists")
     r=m.Rule(organisation_id=org,name=data.name,version=1,definition=data.model_dump(exclude={"name"}))
@@ -36,7 +37,7 @@ def versions(rule_id:UUID,scope:Tenant=Depends(operator),db:Session=Depends(get_
         m.Rule.name==prior.name).order_by(m.Rule.version.desc()))]
 @router.patch("/rules/{rule_id}")
 def revise(rule_id:UUID,data:rules.EditRule,scope:Tenant=Depends(admin),db:Session=Depends(get_db)):
-    org=scope.organisation.id;lock_org(db,org)
+    org=scope.organisation.id;check(db,lock_org(db,org))
     prior=db.scalar(select(m.Rule).where(m.Rule.organisation_id==org,m.Rule.id==rule_id))
     if not prior:raise HTTPException(404,"Rule unavailable")
     current=next(r for r in rules.latest(db,org) if r.name==prior.name)

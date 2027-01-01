@@ -1,0 +1,54 @@
+{
+  "version": "ae-4b578b132de9",
+  "artifact_sha256": "4b578b132de9e23890654f1728f89232bf4d5a0f4129492896c90f2f0591d8da",
+  "schema_hash": "a68e430c0e2a007ede2b7adfd2bf9b87c696e2a1d9bca9c35cc4abb6696b4cd0",
+  "schema": [
+    "amount",
+    "hour",
+    "channel",
+    "merchant_category",
+    "device_type",
+    "location",
+    "amount_deviation",
+    "recent_count",
+    "seconds_since_previous"
+  ],
+  "split": "Chronological 60/20/20 with ties kept together",
+  "distribution": {
+    "train": {
+      "rows": 9600,
+      "fraud": 413,
+      "legitimate": 9187
+    },
+    "validation": {
+      "rows": 3200,
+      "fraud": 116,
+      "legitimate": 3084
+    },
+    "test": {
+      "rows": 3200,
+      "fraud": 146,
+      "legitimate": 3054
+    }
+  },
+  "fit_rows": 9187,
+  "threshold": 0.17188954191472242,
+  "threshold_method": "95th percentile of legitimate validation MSE",
+  "precision": 0.23383084577114427,
+  "recall": 0.3219178082191781,
+  "f1": 0.27089337175792505,
+  "pr_auc": 0.2372435549697979,
+  "roc_auc": 0.7732369854042754,
+  "false_positives": 154,
+  "confusion_matrix": [
+    [
+      2900,
+      154
+    ],
+    [
+      99,
+      47
+    ]
+  ],
+  "single_row_p95_ms": 10.638770007062703
+}

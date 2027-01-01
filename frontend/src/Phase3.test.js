@@ -23,6 +23,9 @@ test('admin simulator submits fictional event and shows review outcome',async()=
  setup('organisation_admin','/app/simulator');
  const button=await screen.findByRole('button',{name:'Generate simulated transactions'});
  await waitFor(()=>expect(button).toBeEnabled());
+ const external=screen.getByRole('checkbox',{name:/Use external API/});
+ expect(external).not.toBeChecked();
+ fireEvent.click(external);
  fireEvent.click(button);
  expect(await screen.findByText('1 simulated events saved')).toBeInTheDocument();
  expect(screen.getByText('unavailable')).toBeInTheDocument();
@@ -39,7 +42,7 @@ test('CSV preview shows duplicate count and enables import',async()=>{
  const file=await screen.findByLabelText('CSV file');
  fireEvent.change(file,{target:{files:[new File(['event_key,amount\nsim-A,100'],'fictional.csv',{type:'text/csv'})]}});
  fireEvent.click(screen.getByRole('button',{name:'Preview and validate'}));
- expect(await screen.findByText('1 valid rows ? 1 duplicates ? 0 invalid')).toBeInTheDocument();
+ expect(await screen.findByText('1 valid rows · 1 duplicates · 0 invalid')).toBeInTheDocument();
  fireEvent.click(screen.getByRole('button',{name:'Import valid rows'}));
  expect(await screen.findByRole('heading',{name:'Import complete'})).toBeInTheDocument();
 });

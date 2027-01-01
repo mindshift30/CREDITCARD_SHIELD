@@ -12,7 +12,9 @@ def get_engine():
         raise ValueError("DATABASE_URL is not configured")
     if make_url(url).drivername != "postgresql+psycopg":
         raise ValueError("Use PostgreSQL with the psycopg driver")
-    return create_engine(url, pool_pre_ping=True, hide_parameters=True, connect_args={"connect_timeout": 3})
+    # Retain connections for the documented ten-client workload. Keep the
+    # previous total ceiling of 15, including worker and burst traffic.
+    return create_engine(url, pool_size=10, max_overflow=5, pool_pre_ping=True, hide_parameters=True, connect_args={"connect_timeout": 3})
 
 
 def get_db():

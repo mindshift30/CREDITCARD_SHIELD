@@ -18,9 +18,9 @@ from app.services import demo_mail
 router=APIRouter(prefix="/auth",tags=["identity"])
 COOKIE="cs_refresh"
 PLANS=[
-    {"code":"free","name":"Free","limits":{"events_per_month":1000,"members":5}},
-    {"code":"professional","name":"Professional","limits":{"events_per_month":25000,"members":25}},
-    {"code":"enterprise_demo","name":"Enterprise Demo","limits":{"events_per_month":100000,"members":100}},
+    {"code":"free","name":"Free","limits":{"events_per_month":1000,"members":2,"workspaces":1}},
+    {"code":"professional","name":"Professional","limits":{"events_per_month":25000,"members":10,"workspaces":1}},
+    {"code":"enterprise_demo","name":"Enterprise Demo","limits":{"events_per_month":100000,"members":100,"workspaces":5}},
 ]
 # Single-process local demo throttle. No account-dependent response.
 _attempts={}
@@ -58,7 +58,7 @@ def ensure_plans(db):
 
 def create_workspace(db,user,name):
     plan=ensure_plans(db)
-    org=m.Organisation(name=name,status="active",plan_id=plan.id)
+    org=m.Organisation(owner_id=user.id,name=name,status="active",plan_id=plan.id)
     db.add(org); db.flush()
     db.add(m.Membership(organisation_id=org.id,user_id=user.id,role="organisation_admin",status="active"))
     db.add(m.Subscription(organisation_id=org.id,plan_id=plan.id,status="simulated_active"))

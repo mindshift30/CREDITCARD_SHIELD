@@ -30,3 +30,6 @@ machine_learning/data/generated/
 *.bak.*
 
 .local-demo-mail/
+
+.phase10/
+.cardshield-runtime/

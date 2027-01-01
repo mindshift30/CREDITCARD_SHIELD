@@ -111,6 +111,7 @@ def note(case_id:UUID,data:Note,scope:Tenant=Depends(operator),db:Session=Depend
     row=svc.case_row(db,org_id(scope),case_id,True);n=svc.add_note(db,row,actor(scope),data.text)
     result={"id":n.id,"created_at":utc(n.created_at)};db.commit();return result
 
+@router.patch("/cases/{case_id}")
 @router.patch("/cases/{case_id}/status")
 def status_change(case_id:UUID,data:Transition,scope:Tenant=Depends(operator),db:Session=Depends(get_db)):
     row=svc.case_row(db,org_id(scope),case_id,True);svc.transition(db,row,actor(scope),scope.membership.role,data);db.commit();return {"ok":True}
@@ -127,6 +128,7 @@ def alerts(unread:bool=False,severity:str|None=None,offset:int=Query(0,ge=0),lim
         "event_key":t.event_key,"message":"Scoring unavailable; human review required" if a.severity=="review" else "Simulated "+a.severity+" risk transaction",
         "simulated":True} for a,t in db.execute(q.order_by(m.Alert.created_at.desc(),m.Alert.id).offset(offset).limit(limit))]
 
+@router.patch("/alerts/{alert_id}")
 @router.patch("/alerts/{alert_id}/acknowledge")
 def acknowledge(alert_id:UUID,scope:Tenant=Depends(operator),db:Session=Depends(get_db)):
     row=db.scalar(select(m.Alert).where(m.Alert.organisation_id==org_id(scope),m.Alert.id==alert_id).with_for_update())

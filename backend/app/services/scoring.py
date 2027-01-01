@@ -142,10 +142,10 @@ def shap_explainer(filename,checksum):
         return shap.LinearExplainer(estimator,np.zeros((2,estimator.coef_.shape[1])))
     return shap.TreeExplainer(estimator)
 
-def shap_contributions(filename,checksum,model,frame):
+def shap_contributions(filename,checksum,model,frame,values=None):
     import numpy as np
     pre=model.named_steps["preprocess"]
-    values=pre.transform(frame)
+    if values is None:values=pre.transform(frame)
     if hasattr(values,"toarray"):values=values.toarray()
     explanation=shap_explainer(filename,checksum)(values)
     contrib=np.asarray(explanation.values)
@@ -171,13 +171,47 @@ def load_anomaly(checksum):
     import joblib
     return joblib.load(path)
 
+def single_row(pre, features):
+    """Apply this project's fitted StandardScaler + one-hot encoder to one event."""
+    import numpy as np
+    numeric, categorical = pre.transformers_[:2]
+    scale, encoder = numeric[1], categorical[1]
+    if (numeric[0] != "numeric" or categorical[0] != "categorical"
+            or encoder.drop is not None or encoder.handle_unknown != "ignore"
+            or not scale.with_mean or not scale.with_std or len(pre.transformers_) != 2):
+        import pandas as pd
+        return pre.transform(pd.DataFrame([features], columns=list(FEATURE_FIELDS)))
+    raw = np.asarray([features[k] for k in numeric[2]], dtype=float)
+    values = (raw - scale.mean_) / scale.scale_
+    flags = [levels == features[k] for k, levels in zip(categorical[2], encoder.categories_)]
+    return np.concatenate([values, *flags]).reshape(1, -1)
+
+
+def isolation_value(pipeline, features):
+    """Single-sample path length using the pinned sklearn forest's fitted leaf tables."""
+    import numpy as np
+    forest = pipeline.named_steps["model"]
+    values = single_row(pipeline.named_steps["preprocess"], features).astype(np.float32)
+    if (forest.max_features != 1.0 or forest.max_samples_ < 3 or not np.isfinite(values).all()
+            or not hasattr(forest, "_decision_path_lengths") or not hasattr(forest, "_average_path_length_per_tree")):
+        return float(-forest.score_samples(values)[0])
+    total = 0.0
+    for tree, depths, adjustment in zip(forest.estimators_, forest._decision_path_lengths,
+                                        forest._average_path_length_per_tree, strict=True):
+        leaf = tree.apply(values, check_input=False)[0]
+        total += depths[leaf] + adjustment[leaf] - 1
+    n = forest.max_samples_
+    normalizer = 2 * (np.log(n - 1) + np.euler_gamma - (n - 1) / n)
+    return float(2 ** (-total / (len(forest.estimators_) * normalizer)))
+
+
 def anomaly_score(features):
     try:
         import pandas as pd
         data=json.loads(ADVANCED.read_text(encoding="utf-8"))
         if data["schema_hash"]!=SCHEMA_HASH or set(features)!=set(FEATURE_FIELDS):raise ValueError()
         metric=data["anomaly"]
-        val=float(-load_anomaly(metric["artifact_sha256"]).score_samples(pd.DataFrame([features],columns=list(FEATURE_FIELDS)))[0])
+        val=isolation_value(load_anomaly(metric["artifact_sha256"]), features)
         if not math.isfinite(val):raise ValueError()
         cutoff=metric["threshold_validation_95th_percentile"]
         return {"score":round(val,6),"unusual":bool(val>=cutoff),"threshold":cutoff,"meaning":metric["meaning"]}
@@ -192,7 +226,7 @@ def check_artifact(version):
         load_local(filename,checksum)
     except Exception:raise ScoringUnavailable("local_artifact_unavailable") from None
 
-def local_score(version,features):
+def local_score(version,features,explain=True):
     if version.schema_hash!=SCHEMA_HASH or set(features)!=set(FEATURE_FIELDS):
         raise ScoringUnavailable("local_schema_mismatch")
     try:
@@ -207,11 +241,17 @@ def local_score(version,features):
                 margin=model.named_steps["model"].predict(model.named_steps["preprocess"].transform(rows),output_margin=True)
                 return calibrator.predict_proba(margin.reshape(-1,1))[:,1]*100
             return model.predict_proba(rows)[:,1]*100
-        score=float(predict(frame)[0])
+        values=None
+        if filename.startswith("logistic_regression-") and calibrator is None:
+            values=single_row(model.named_steps["preprocess"],features)
+            score=float(model.named_steps["model"].predict_proba(values)[0,1]*100)
+        else:
+            score=float(predict(frame)[0])
         if not math.isfinite(score) or not 0<=score<=100:raise ValueError()
         label="calibrated synthetic fraud probability (demo)" if calibrator is not None else "model score, not a calibrated probability"
         try:
-            result=shap_contributions(filename,checksum,model,frame)
+            if not explain:return score,{"score_label":label,"explanation":"Baseline simulated score"}
+            result=shap_contributions(filename,checksum,model,frame,values)
             return score,{"score_label":label,**result}
         except Exception:
             pass # Explicit reference perturbation fallback, never masquerades as SHAP.
@@ -232,9 +272,20 @@ def local_score(version,features):
     except ScoringUnavailable:raise
     except Exception:raise ScoringUnavailable("local_scoring_unavailable") from None
 
+def approved_baseline(versions):
+    return max((v for v in versions if v.state=="approved" and v.version.startswith("logistic_regression-")),
+               key=lambda v:v.version,default=None)
+
+
 def choose_and_score(db,org_id,features,payload):
     try:versions=ensure_registry(db,org_id)
     except (OSError,ValueError,KeyError,TypeError):raise ScoringUnavailable("registry_unavailable") from None
+    plan=db.get(m.Plan,db.get(m.Organisation,org_id).plan_id)
+    if plan.code in ("free","professional"):
+        baseline=approved_baseline(versions)
+        if not baseline:raise ScoringUnavailable("no_approved_baseline")
+        score,explanation=local_score(baseline,features,explain=plan.code=="professional")
+        return baseline,score,explanation
     external=next((v for v in versions if v.version==EXTERNAL_VERSION),None)
     # The project owner explicitly authorised the existing external API for matching
     # synthetic fields. Verify contract before using it and record approval decision.
@@ -252,8 +303,9 @@ def choose_and_score(db,org_id,features,payload):
     active=db.scalar(select(m.ModelActivation).where(m.ModelActivation.organisation_id==org_id)
                      .order_by(m.ModelActivation.activated_at.desc(),m.ModelActivation.id.desc()).limit(1))
     if active:
-        version=db.scalar(select(m.ModelVersion).where(m.ModelVersion.id==active.model_version_id,
-            m.ModelVersion.organisation_id==org_id,m.ModelVersion.state=="approved"))
+        # The tenant registry already includes these rows in this locked transaction.
+        version=next((v for v in versions if v.id==active.model_version_id
+                      and v.organisation_id==org_id and v.state=="approved"),None)
         if version and version.version!=EXTERNAL_VERSION:
             score,explanation=local_score(version,features)
             return version,score,explanation

@@ -4,3 +4,36 @@
 .case-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:16px}.wrap-cell{white-space:normal;min-width:230px;max-width:420px;overflow-wrap:anywhere}textarea{font:inherit;width:100%;min-height:84px;padding:10px;background:#0b1b28;color:var(--text);border:1px solid #4b6572;border-radius:7px;resize:vertical}.case-timeline{padding-left:22px}.case-timeline li{padding:12px 0 12px 12px;border-left:2px solid var(--line);overflow-wrap:anywhere}.case-timeline p{margin:4px 0}.note-text{white-space:pre-wrap}.case-link{display:inline-block;margin-right:12px}.risk.review{background:#423d59;color:#e2d7ff}
 
 .metrics-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:12px;margin:18px 0}.metric-tile{margin:0;padding:18px}.metric-tile p{margin:0 0 8px}.metric-tile h2{font-size:28px;margin:0}.analytics-chart{min-width:0;min-height:240px}.metric-links{list-style:none;padding:0}.metric-links li{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)}.recharts-tooltip-wrapper{color:#142632}
+
+.developer code,.developer pre{display:block;overflow-wrap:anywhere;white-space:pre-wrap;padding:.6rem 0}
+.key-row{padding:1rem 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.key-row button{margin:.4rem}
+.one-time{border:1px solid var(--accent)}
+.one-time code{user-select:all}
+summary{cursor:pointer}
+progress{width:100%;accent-color:var(--accent)}
+
+.policy-preview{max-height:24rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.info-card blockquote{margin:1rem 0;padding:.6rem 1rem;border-left:3px solid var(--accent);background:var(--bg);overflow-wrap:anywhere}
+.info-card svg[aria-label]{display:block;width:100%;max-width:880px;margin:auto}
+.info-card textarea{width:100%;resize:vertical}
+
+.skip-main{position:fixed;left:12px;top:-90px;z-index:20;padding:12px;background:#fff;color:#091722}
+.skip-main:focus{top:8px}
+:focus-visible{outline:3px solid #55dfb8;outline-offset:3px}
+.app-shell>aside{position:sticky;top:0;max-height:100vh;overflow:auto}
+.app-shell main,.app-shell article,.app-shell .actions,.app-shell label,.app-shell .cards>*{min-width:0;overflow-wrap:anywhere}
+.app-shell main :is(input,textarea,select,button){max-width:100%}
+@media(max-width:800px){
+.app-shell{grid-template-columns:minmax(0,1fr)}
+.app-shell>aside{position:static;padding:14px;max-height:none;min-width:0}
+.app-shell .analytics-chart{max-width:100%;overflow:auto}
+.app-shell .metrics-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))}
+.app-shell .metrics-grid>*{min-width:0}
+.app-shell>aside nav{display:flex;overflow-x:auto;flex-wrap:nowrap;padding:6px 2px}
+.app-shell>aside nav a{white-space:nowrap;flex-shrink:0}
+.app-shell>main{padding:16px}
+.app-shell .cards,.app-shell .filter-grid{grid-template-columns:minmax(0,1fr)}
+.app-shell h1{font-size:28px}
+.app-shell .app-top{flex-wrap:wrap;gap:6px}
+}

@@ -33,11 +33,11 @@ def extract_features(amount, timestamp, channel, category, device_type, location
         raise ValueError("Feature contract mismatch")
     return result
 
-def policy(score):
+def policy(score, low=30, medium=60, high=80):
     if score is None or not math.isfinite(score) or not 0<=score<=100:
         return "unavailable","simulated_review"
     rounded=round(score)
-    if rounded<=30:return "low","simulated_approve"
-    if rounded<=60:return "medium","simulated_verify"
-    if rounded<=80:return "high","simulated_hold_review"
+    if rounded<=low:return "low","simulated_approve"
+    if rounded<=medium:return "medium","simulated_verify"
+    if rounded<=high:return "high","simulated_hold_review"
     return "critical","simulated_block_urgent_review"

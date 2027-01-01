@@ -2,13 +2,45 @@
 
 Multi-tenant fraud detection and risk intelligence SaaS demonstration. All transactions, identities, decisions and payment actions are fictional and simulated. Not a payment processor or production fraud-control system.
 
-**Status:** Phases 0-6 complete; Phases 7-9 are not started. See [progress](docs/PROGRESS.md), [specification](docs/PRD.md), and [design decisions](docs/DECISIONS.md).
+**Phase 10 local verification** | [Acceptance and measured limits](docs/ACCEPTANCE.md) | [Offline presentation](docs/presentation.html) | [Six-minute demo and viva](docs/DEMO.md) | [API and synthetic request](docs/API.md) | [Architecture and ER diagrams](docs/ARCHITECTURE.md)
+
+See [progress](docs/PROGRESS.md), [specification](docs/PRD.md), and [design decisions](docs/DECISIONS.md).
 
 ## Stack and prerequisites
 
 - Windows PowerShell, Python 3.11, Node.js LTS/npm, Git, PostgreSQL (verified locally with 17.12).
 - React (Create React App), FastAPI, SQLAlchemy, Alembic, scikit-learn, XGBoost, SHAP and Recharts. No Docker required.
 - PostgreSQL binaries, private data, generated datasets and trained artifacts are intentionally not in Git.
+
+## Presentation startup
+
+For a fresh checkout follow steps 1-3 below first, including migrations, seed accounts and synthetic training. Keep MODEL_API_URL blank for the fully local path. Use the frontend's default loopback API. Build once from the project root with the following commands. npm ci replaces the frontend dependency directory, so reserve it for a clean installation or dependency refresh.
+
+```powershell
+Set-Location frontend
+npm.cmd ci --no-audit --no-fund
+npm.cmd run build
+Set-Location ..
+```
+
+For each presentation use the following pair from the project root in PowerShell. Leave any unrelated apps on ports 3000 and 8000 alone. Close your own development servers first. Do not run the development steps 4-5 concurrently.
+
+```powershell
+.\Start-CardShield.ps1
+# Open http://localhost:3000 after the readiness message.
+# When finished
+.\Stop-CardShield.ps1
+```
+
+The scripts run the compiled UI and API on loopback, check browser and database readiness and use a checkout-specific stop file. A pre-existing database remains running. With a bundled local cluster the start script records the postmaster identity before taking responsibility for shutdown. For an independently installed PostgreSQL service start it separately. Use the same -PgBin on both scripts for a custom binary location and -PgPort on start for a non-default local port matching the backend configuration. Inspect .cardshield-runtime locally on startup failure. Do not distribute logs, local mail, configuration, cluster directories or backups.
+
+| Capability | Scope and limitation |
+|---|---|
+| Identity and investigation | Multi-bank role checks, simulated card controls, reports and human case dispositions |
+| Scoring | Locally trained synthetic candidates require approval. Ten-client p95 was 1.187-1.286 s including the first burst and 0.555-0.598 s after a full warm-up wave. Allow for cold-start latency |
+| Assistance | Retrieval and labelled local drafts work offline. Experimental autoencoder is separate from risk |
+| SaaS | Simulated plans and quotas, restricted keys and signed in-process sandbox delivery. No payments or public delivery |
+| Evidence | See the linked acceptance record for test boundaries, cold starts and recovery. [Synthetic screenshots](docs/screenshots/) |
 
 ## Run locally
 
@@ -63,7 +95,7 @@ Set `DATABASE_URL` in `backend/.env` to the dedicated local database connection 
 .\.venv\Scripts\python.exe -m app.database.enable_seed_accounts
 ```
 
-Migrations currently end at 0005; Phase 6 reuses the schema. Seeding is idempotent. The local enable script prompts for unique 12-128 character passwords and skips active accounts. Password entry is masked (you may not see characters appear); alternatively use `--gui` for masked Tkinter dialogs. No passwords are bundled or printed.
+Run migrations through 0008 before starting the application. Seeding is idempotent. The local enable script prompts for unique 12-128 character passwords and skips active accounts. Password entry is masked (you may not see characters appear); alternatively use `--gui` for masked Tkinter dialogs. No passwords are bundled or printed.
 
 ### 3. Prepare local model artifacts (first run; skip if already trained)
 
@@ -102,7 +134,7 @@ From the project root in a separate PowerShell:
 
 ```powershell
 cd frontend
-npm install
+npm.cmd install
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
 npm start
 ```
@@ -123,7 +155,7 @@ Platform administrator: `platform-admin@example.invalid` (aggregate-only, no ten
 
 Password reset and invitations use private, ignored JSON files in `backend/.local-demo-mail`; open the appropriate single-use link privately and remove expired files. No real email is sent. Never supply PAN, CVV, PIN, real identities or actual payment information.
 
-## Working features: Phases 0-6
+## Working features
 
 | Phase | Implemented |
 |---|---|
@@ -135,7 +167,16 @@ Password reset and invitations use private, ignored JSON files in `backend/.loca
 | 5 | Dashboard date/risk/merchant filters and drill-down, risk intelligence, merchant/device insights, tenant-scoped live monitor with pause, reconnect and deduplication. |
 | 6 | Validation-calibrated XGBoost, separate Isolation Forest anomaly score, SHAP feature contributions, same-card/currency historical behaviour snapshots, custom rule conditions/preview/version history, approval/activation/rollback and model comparison. |
 
-The platform administrator can see aggregate organisation status/usage, not tenant evidence. Customers currently have scoped access to their own transactions; the complete customer portal is Phase 7. Tenant navigation and API membership/role checks are separate. Rules can raise review level but never lower it; analysts can preview and admins manage immutable versions. Human closure requires a disposition and reason.
+The platform administrator can see aggregate organisation status/usage, not tenant evidence. Customers see their own fictional cards, spending and alerts. They can freeze cards and dispute transactions. Staff can search fictional profiles and generate protected reports on eligible plans. Tenant navigation and API membership/role checks are separate. Rules can raise review level but never lower it; analysts can preview and admins manage immutable versions. Human closure requires a disposition and reason.
+
+## Plans and sandbox integration
+
+New workspaces start on Free. The two seeded banks use Enterprise Demo. Organisation administrators can use **Usage & plan** to see UTC monthly counts and simulate plan changes. Each change creates a zero-charge simulated invoice. Downgrades preserve prior usage. On Free and Professional, sync candidates in Models and approve the default logistic regression baseline before scoring. Missing approval routes activity to review.
+
+1. Start FastAPI and React as above. Sign in as a seeded organisation administrator. Prepare fictional records in Simulator if necessary.
+2. In **Developer portal**, create an expiring ingestion key. Store it privately when shown. Submit the example JSON to `POST /api/v1/transactions/ingest` with `Content-Type: application/json` and the key in `X-API-Key`. Keep the exact same body and event_key for a retry. A different body under that key returns 409.
+3. Enable the events sandbox for success or the retry sandbox to exercise an initial simulated 503. Trigger a simulated transaction and use **Run due deliveries**. Alternatively, from backend in a separate PowerShell window run `.\.venv\Scripts\python.exe -m app.workers.webhooks` for two-second polling. Refresh history to inspect attempts. Stop the worker with Ctrl+C.
+4. Both endpoints use an in-process HTTP mock. No webhook goes to an external host. Consumers deduplicate by event_id. The lowercase hex X-CardShield-Signature is HMAC-SHA256 using the displayed webhook secret as UTF-8 bytes over the X-CardShield-Timestamp Unix seconds, a period and the exact request body.
 
 ## Measured results and verification
 
@@ -161,17 +202,24 @@ Selection and calibration use chronological validation only; test results are re
 | 1:30-2:15 | Open the new transaction details. Show score, SHAP contributions if scored, behaviour profile, anomaly score, and stored rule version/reason. "A model suggests risk; a rule can raise review, and an unavailable score routes to review." |
 | 2:15-3:15 | Open Alerts or Case queue, select the linked case, assign a Bank A analyst, enter a fictional note, move to Investigating, and close with a human disposition and reason. "Only human review establishes the final label; changes are audited." |
 | 3:15-4:10 | Return to Dashboard; filter/drill down to the transaction and inspect Risk intelligence and merchant/device summaries. Show the updated human-reviewed disposition, not a claimed financial loss prevented. |
-| 4:10-5:00 | Show Models comparison and activation history, then Custom rules preview/version history. Explain approval and rollback (perform only if a previous approved activation exists). Conclude with tenant isolation, demo-only thresholds and planned Phase 7-9 features. |
+| 4:10-5:00 | Show Models comparison and activation history, then Custom rules preview/version history. Explain approval and rollback (perform only if a previous approved activation exists). Conclude with tenant isolation, demo-only thresholds and the simulated usage and developer portal. |
 
 Actual scores and chart values depend on stored events and the selected model; do not promise a particular fraud score. A matched hold rule ensures at least review for a successfully scored event, and failure still requires review. Case decisions in the demo are fictional, not fraud ground truth.
 
-## Missing features and roadmap
+## Local anomaly checks and investigation assistance
 
-| Phase | Not yet complete |
-|---|---|
-| 7 - Customer portal and reports | Full customer home/statistics, suspicious-transaction disputes and status tracking, simulated card freeze/unfreeze, customer search/history, extended settings/audit viewer, protected CSV/PDF report generation/downloads. Existing scoped transaction access and audit history are partial foundations. |
-| 8 - SaaS, API keys and webhooks | Full plans/usage/quota management and simulated invoices, scoped API-key issuance/revocation UI, developer portal, outbox worker and signed webhook delivery/retry/private-network blocking, expanded platform administration. Ingestion quotas, idempotency and aggregate platform overview already exist. |
-| 9 - Extensions | AI agents/summaries, tenant-scoped RAG assistant with injection protections, fictional geographic map, drift dashboard, network graph, background agent jobs, optional autoencoder and optional Gemini integration with non-LLM fallback. |
+Start FastAPI normally after applying migration 0008. Its lifespan worker polls the tenant draft queue every two seconds. The webhook worker remains separate. No Gemini, TensorFlow, hosted embeddings or map tiles are needed.
+
+- **Network & drift** shows up to 200 current-workspace events, a bounded card/merchant/device network and an illustrative fictional location diagram. Unknown locations are counted separately. Drift needs at least 40 events and compares equally sized recent and prior windows. Neither graph links nor geography establish fraud.
+- **Knowledge base** accepts fictional UTF-8 .txt policies up to 64 KiB. An organisation administrator reads and approves each revision. Example policy text: “Duplicate charge case review requires a receipt.” In **AI assistant**, ask “How do I review a duplicate charge?” The local extractive assistant quotes matching passages with document and passage references, or abstains. Documents are untrusted text. No policy is executed.
+- **AI assistant** also drafts a workspace report for users with report access. In **Case queue**, open a non-closed case and request a summary. Check the evidence, edit the text, then save a note or reject it. The human reviewer alone decides disposition. Recent draft requests survive reloads. Local drafts use fixed templates and stored evidence.
+- **Optional autoencoder** uses the generated fictional transactions from baseline training. Run the following from the repository root after generating that dataset.
+
+```powershell
+.\backend\.venv\Scripts\python.exe -m machine_learning.training.autoencoder
+```
+
+Review [held-out metrics](machine_learning/evaluation/autoencoder_metrics.json) before choosing **Approve separate anomaly checks** under Network & drift as an Enterprise Demo administrator. Each new version requires approval. New transaction details then show reconstruction error separately. Missing or changed artifacts cannot replace the primary classifier. In the measured synthetic test, 47 of 146 fraud examples and 154 of 3,054 legitimate examples exceeded the threshold. This is an anomaly signal, not a fraud probability.
 
 ## Known limitations
 
@@ -181,6 +229,6 @@ Actual scores and chart values depend on stored events and the selected model; d
 - Behaviour history uses up to 20 strictly earlier same-card, same-currency events; sparse history limits its usefulness. No actual loss prevented, currency conversion or confirmed fraud inferred from a model score.
 - WebSocket replay is tenant/session-scoped and deduplicated within a mounted monitor; browser reload starts a fresh recent window (25 events, up to 200 displayed). No external broker. Simulator batches up to 20, CSV import up to 100 rows/1 MB, exports up to 1,000 rows.
 - Local-only HTTP, demo mail and in-process auth throttling; production HTTPS, secure cookies, explicit CORS, production mail/security/operational hardening outstanding. Keep `AUTH_COOKIE_SECURE=false` only for local development; hosted HTTPS requires secure cookies and an appropriate deployment design.
-- Previous automated verification passed; manual signed-in end-to-end browser walkthrough remains unverified. No Phase 7-9 functionality is claimed as complete.
+- Signed-in browser tests use isolated fictional data. See [progress](docs/PROGRESS.md) for current checks and limitations.
 
 Secrets (`.env`), local mail, PostgreSQL files, raw/generated data, trained artifacts, virtual environments and dependencies stay out of Git.

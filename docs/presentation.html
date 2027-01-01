@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CardShield AI | Fictional fraud investigations</title>
+<style>
+*{box-sizing:border-box}html{scroll-snap-type:y proximity}body{margin:0;background:#071621;color:#f4fafb;font:clamp(16px,1.65vw,28px)/1.5 system-ui,sans-serif}section{scroll-snap-align:start;min-height:100svh;padding:6vh 7vw;display:flex;flex-direction:column;justify-content:center;border-top:1px solid #204055}
+h1,h2{font-size:clamp(34px,5vw,90px);letter-spacing:-.045em;line-height:1.08;margin:.35em 0;max-width:19ch}h1{font-size:clamp(52px,9vw,150px)}b,small,a{color:#5ae6be}small{font-weight:700;text-transform:uppercase;letter-spacing:.13em}p{max-width:62ch;color:#c4d9e3}article{display:grid;grid-template-columns:1fr 1.5fr;align-items:center;gap:4vw}img{width:100%;border:1px solid #315460;border-radius:10px}table{border-collapse:collapse;font-size:.88em}th,td{padding:.7em;text-align:left;border-bottom:1px solid #315460}th{color:#5ae6be}footer{font-size:.7em;color:#99b6c3;margin-top:2em}section:focus{outline:none}@media(max-width:800px){article{display:block}table{font-size:.72em}th,td{padding:.35em}}@media print{section{break-after:page;min-height:97vh}body{print-color-adjust:exact}}
+</style></head><body>
+<section><small>01 / 06 &nbsp; · &nbsp; Local simulation</small><h1>CardShield AI</h1><p>A fraud analyst needs to know which transactions deserve attention, what triggered the alert and who made the final decision.</p><p><b>One investigation, from event to evidence.</b></p><footer>Use the arrow keys or scroll. All examples are fictional.</footer></section>
+<section><small>02 / 06 &nbsp; · &nbsp; Access</small><article><div><h2>One bank at a time</h2><p>Each request checks membership and role. A customer sees their own cards and transactions. Platform operators see aggregate usage.</p></div><img src="screenshots/bank-a-customer-app.png" alt="Fictional customer overview with a masked card and monthly spending"></article></section>
+<section><small>03 / 06 &nbsp; · &nbsp; Evidence</small><article><div><h2>When a score is unavailable</h2><p>This example has no compatible active model. The transaction goes to review and an open case remains visible.</p></div><img src="screenshots/bank-a-organisation_admin-app.png" alt="Dashboard with one unavailable score and one investigation"></article></section>
+<section><small>04 / 06 &nbsp; · &nbsp; Live demonstration</small><h2>Follow a fictional purchase</h2><p><b>01</b> Invite an analyst. Confirm that another bank cannot read the event.</p><p><b>02</b> Activate a model and simulate INR 100 and INR 9,000. Inspect the rule, score, alert and linked case.</p><p><b>03</b> Review a draft, save a disposition and export evidence.</p><p><b>04</b> Retry a duplicate, reach a quota and revoke the ingest key.</p></section>
+<section><small>05 / 06 &nbsp; · &nbsp; Chronological holdout</small><h2>59 of 146 fraud labels detected</h2><table><tr><th>Model</th><th>Precision</th><th>Recall</th><th>F1</th><th>PR AUC</th></tr><tr><td>Logistic regression</td><td>73.75%</td><td>40.41%</td><td>0.522</td><td>0.500</td></tr><tr><td>Random forest</td><td>48.99%</td><td>50.00%</td><td>0.495</td><td>0.477</td></tr></table><p>Logistic regression flagged 80 of 3,200 fictional test events. It missed 87 fraud labels. The experimental autoencoder measures unusual behaviour separately.</p></section>
+<section><small>06 / 06 &nbsp; · &nbsp; Limits and next steps</small><h2>Human review stays central</h2><p>All card controls, billing and deliveries are simulated. Local drafts require review. No real payment or customer data was used.</p><p>Ten clients on this laptop &middot; p95 of 1.19&ndash;1.29 s including the first burst and 0.55&ndash;0.60 s after a warm-up wave.</p><p><b>Next steps</b> &nbsp; Reduce concurrent scoring latency, test on representative authorised data and validate monitoring, security and recovery before any deployment.</p><footer>Evidence and methods are in ACCEPTANCE.md and DEMO.md.</footer></section>
+<script>
+const pages=Array.from(document.querySelectorAll('section'));
+document.addEventListener('keydown',event=>{
+ const step=({ArrowDown:1,ArrowRight:1,PageDown:1,ArrowUp:-1,ArrowLeft:-1,PageUp:-1})[event.key];
+ if(!step)return;
+ event.preventDefault();
+ const current=pages.findIndex(p=>p.getBoundingClientRect().bottom>innerHeight/2);
+ pages[Math.max(0,Math.min(pages.length-1,current+step))].scrollIntoView();
+});
+</script></body></html>

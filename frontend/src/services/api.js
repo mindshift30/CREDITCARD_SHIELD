@@ -22,7 +22,7 @@ export async function fetchHealth(signal) {
    if(body!==undefined&&!form)headers['Content-Type']='application/json';
    if(token)headers.Authorization='Bearer '+token;
    if(org)headers['X-Organisation-ID']=org;
-   const response=await fetch(API_URL+path,{method,headers,credentials:'include',body:body===undefined?undefined:form?body:JSON.stringify(body),signal});
+   let response;try{response=await fetch(API_URL+path,{method,headers,credentials:'include',body:body===undefined?undefined:form?body:JSON.stringify(body),signal});}catch(error){if(error.name==='AbortError')throw error;throw new Error('Cannot reach CardShield. Check the local server and retry.');}
    if(download&&response.ok)return response.blob();
    const data=await response.json().catch(()=>({}));
    if(!response.ok){const error=new Error(typeof data.detail==='string'?data.detail:'Request failed ('+response.status+')');error.status=response.status;throw error;}

@@ -34,16 +34,16 @@ function setup(role,path){
 }
 test('dashboard filter and metric drilldown preserve scope',async()=>{
  setup('fraud_analyst','/app');
- expect(await screen.findByRole('heading',{name:'Organisation dashboard'})).toBeInTheDocument();
+ expect(await screen.findByText('Organisation dashboard',{selector:'h1'})).toBeInTheDocument();
  await screen.findByText('Flagged transactions');
- await screen.findByRole('option',{name:'Fictional grocery'});
+ await screen.findByText('Fictional grocery',{selector:'option'});
  fireEvent.change(screen.getByLabelText('Merchant'),{target:{value:'merchant'}});
  await waitFor(()=>expect(request.mock.calls.some(([p])=>p.includes('/dashboard?merchant_id=merchant'))).toBe(true));
  const heading=await screen.findByText('Flagged transactions');
  const flagged=heading.parentElement.querySelector('a');
  expect(flagged).toHaveAttribute('href','/app/transactions?merchant_id=merchant&flagged=true');
  fireEvent.click(flagged);
- expect(await screen.findByRole('heading',{name:'Transactions'})).toBeInTheDocument();
+ expect(await screen.findByText('Transactions',{selector:'h1'})).toBeInTheDocument();
  await waitFor(()=>expect(request.mock.calls.some(([p])=>p.includes('/transactions?merchant_id=merchant&flagged=true'))).toBe(true));
 });
 test('live pause and reconnect retain cursor and deduplicate replay',async()=>{
